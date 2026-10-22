@@ -1,7 +1,6 @@
-USE stm_shop;
 
 CREATE TABLE customer(
-    customerId          int primary key ,
+    customerId          int primary key auto_increment ,
     customerName        varchar(20) not null,
     customerPhoneNumber varchar(20) not null
 );
@@ -13,7 +12,7 @@ CREATE TABLE supplier(
 );
 
 CREATE TABLE  product(
-    productId              int primary key,
+    productId              int primary key auto_increment,
     productName            varchar(100) not null,
     productPurchasingPrice decimal(10,2) not null,
     productSellingPrice    decimal(10,2) not null,
@@ -42,9 +41,9 @@ CREATE TABLE sale_item(
 );
 
 CREATE TABLE sale_payment(
-    salePaymentId     int primary key,
+    salePaymentId     int primary key auto_increment,
     salePaymentDate   datetime not null default current_timestamp,
-    salePaymentType   ENUM('cash', 'mobile', 'credit') not null,
+    salePaymentType   ENUM('cash', 'mobile_banking', 'credit') not null,
     salePaymentAmount decimal(10,2) not null,
     saleId            INT NOT NULL,
     FOREIGN KEY (saleId) REFERENCES sale(saleId)
@@ -89,7 +88,7 @@ CREATE TABLE purchase_item(
 CREATE TABLE purchase_payment(
     purchasePaymentId       int primary key auto_increment,
     purchasePaymentDate     datetime not null default current_timestamp,
-    purchasePaymentType     ENUM('cash', 'mobile', 'credit') not null,
+    purchasePaymentType     ENUM('cash', 'mobile_banking', 'credit') not null,
     purchasePaymentAmount   decimal(10,2) not null,
     purchaseId              INT NOT NULL,
     FOREIGN KEY (purchaseId) REFERENCES purchase(purchaseId)

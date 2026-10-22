@@ -5,10 +5,10 @@ const getAllProducts = async(req, res)=>{
     try{
         const [rows] = await db.query('SELECT * FROM product')
         res.status(200).json(rows)
-    }catch (err) {
-  console.error(err);
-  res.status(500).json({message:"Product failed to retreive",error:error.message});
-}
+    }
+    catch(error) {
+        res.status(500).json({message:"Product failed to retrieve.",error:error.message});
+    }
 };
 
 //GET one by id
@@ -24,11 +24,10 @@ const getProductById = async (req,res)=>{
         }
         res.status(200).json(rows[0]);
 
-      } 
-      catch (err) {
-  console.error(err);
-  res.status(500).json({message:"Product failed to retreive.",error:error.message});
-}
+    } 
+    catch(error) {
+        res.status(500).json({message:"Product failed to retrieve.",error:error.message});
+    }
 };
 
 //Create
@@ -54,10 +53,10 @@ const createProduct = async(req,res)=>{
         );
 
          res.status(201).json({ message: 'Product created', product_id: result.insertId });
-    } catch (err) {
-  console.error(err);
-  res.status(500).json({message:"Product failed to create",error:error.message});
-}
+    } 
+    catch(error) {
+        res.status(500).json({message:"Product failed to retrieve.",error:error.message});
+    }
 
 }
 
@@ -79,10 +78,10 @@ const updateProduct = async(req,res)=>{
         }
 
         res.status(200).json({ message: 'Product updated' });
-    } catch (err) {
-  console.error(err);
-  res.status(500).json({message:"Product failed",error:error.message});
-}
+    } 
+    catch(error) {
+        res.status(500).json({message:"Product failed to retrieve.",error:error.message});
+    }
 };
 
 //Delete
@@ -99,10 +98,10 @@ const deleteProduct = async(req,res)=>{
             return res.status(404).json({message:'Product not found'});
         }
         res.status(200).json({message:'Product Deleted.'});
-    }catch (err) {
-  console.error(err);
-  res.status(500).json({message:"Product failed",error:error.message});
-}
+    }
+    catch(error) {
+        res.status(500).json({message:"Product failed to retrieve.",error:error.message});
+    }
 }
 //low stack
 const getLowStockProducts = async (req, res) => {
@@ -115,10 +114,10 @@ const getLowStockProducts = async (req, res) => {
             LIMIT 5`
         );
         res.status(200).json(products);
-    }catch (err) {
-  console.error(err);
-  res.status(500).json({message:"Product failed",error:error.message});
-}
+    }
+    catch (error) {
+        res.status(500).json({message:"Product failed to retrieve.",error:error.message});
+    }
 };
 
 
