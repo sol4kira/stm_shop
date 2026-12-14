@@ -1,310 +1,330 @@
-import { useState,useEffect } from "react"
-import styles from "./product.module.css"
-import saleStyle from "./sales.module.css"
+﻿import { useState,useEffect } from "react";
+import styles from "./product.module.css";
+import saleStyle from "./sales.module.css";
 import { FaTimes } from "react-icons/fa";
-import { FaTrash } from "react-icons/fa";
 import { API_URL } from "../../client";
 import toast from "react-hot-toast";
 
 function Sales(){
-    const [sale,setSale] = useState([]);
-    const [items, setItems] = useState([{ productId: "", quantity: "", salePrice: "" }]);
-    const [searchTerm, setSearchTerm] = useState("");
-    const [paymentFilter, setPaymentFilter] = useState("");
-    const [selectedSales, setSelectedSales] = useState(null)
-    const [filteredBy,setFilteredBy] = useState("")
-    const [showAddModel, setShowAddModel] = useState(false);
+
+    const [modal, showModal] = useState(false);
+    const [customers, setCustomer] = useState([]);
     const [customerId, setCustomerId] = useState("");
-    const [product, setProduct] = useState([]);
-    const [payment, setPayment] = useState({
+    const [allProducts, setAllProducts] = useState([]);
+    const [productInput, setProductInput] = useState([{ productId: "", productName: "", quantity: "", salePrice: "" }]);
+    const [selectedProductId, setSelectedProductId] = useState("");
+    const [sales, setSales]= useState([]);
+    const [payment,setPayment]= useState({
+        salePaymentAmount:"",
         salePaymentType: "cash",
-        salePaymentAmount: ""
     });
-    const [loading, setLoading] = useState(true);
-    const [customers, setCustomers] = useState([]);
-    const fetchSales=(() =>{
-        fetch(`${API_URL}/api/sales`)
-            .then(res => res.json())
-            .then(data => {setSale(data);
-                setLoading(false);});
-    })
+    const [selectedSales, setSelectedSales] = useState(null);
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    
+        const fetchSales = () => {
+                                    fetch(`${API_URL}/api/sales`)
+                                    .then(response => response.json())
+                                    .then(data => setSales(Array.isArray(data) ? data : []))
+                                    .catch(() => toast.error("Failed to load sales"));
+                                };
+
     useEffect(() => {
         fetchSales();
-    fetch(`${API_URL}/api/customer`)
-        .then(res => res.json())
-        .then(data => setCustomers(data));
 
-    fetch(`${API_URL}/api/products`)
-        .then(res => res.json())
-        .then(data => setProduct(data));
+        fetch(`${API_URL}/api/customer`)
+        .then(response=>response.json())
+        .then(data=>setCustomer(Array.isArray(data) ? data : []))
+        .catch(() => toast.error("Failed to load customers"));
 
-    }, []);
-    if (loading) {
-    return <div>Loading...</div>;
-    }
-    
-    //sort sales
-    const salesWithNames = sale.map(s => ({
-    ...s,
-    customerName: customers.find(c => c.customerId === s.customerId)?.customerName || "Unknown"
-    }));
-    
-    const sortedSales = [...salesWithNames].sort((a, b) => {
-        if (filteredBy === "Date") {
-            return a.saleDate.localeCompare(b.saleDate);
-        } else if (filteredBy === "Total Amount") {
-            return a.saleTotalAmount - b.saleTotalAmount;
-        } else if (filteredBy === "customer name") {
-            return a.customerName.localeCompare(b.customerName);
+        fetch(`${API_URL}/api/product`)
+        .then(response=>response.json())
+        .then(data=>setAllProducts(Array.isArray(data) ? data : []))
+        .catch(() => toast.error("Failed to load products"));
+    },[])
+
+    function handleSearch(e){
+        setSearchTerm(e.target.value);
+    };
+    const [searchTerm, setSearchTerm] = useState("");
+    const [filterBy, setFilterBy] = useState("date");
+    const [paymentFilter, setPaymentFilter] = useState("");
+    const sortedSales = [...sales].sort((a, b) => {
+        if (filterBy === "name") {
+          return (a.customerName || "").localeCompare(b.customerName || "");
+        } else if (filterBy === "amount") {
+          return a.saleTotalAmount - b.saleTotalAmount;
+        } else if (filterBy === "id") {
+          return a.saleId - b.saleId;
         }
-        return (b.saleDate + b.saleTime).localeCompare(a.saleDate + a.saleTime);
+        return String(b.saleDate || "").localeCompare(String(a.saleDate || ""));
+      });
+    const [stockError, setStockError] = useState(false);
+    const totalSaleAmount = productInput.reduce((sum, item) => sum + (Number(item.quantity || 0) * Number(item.salePrice || 0)), 0);
+    
+    const addProduct = () => {
+        const selected = allProducts.find(p => p.productId === parseInt(selectedProductId));
+        if (!selected) return;
+        if (productInput.find(p => p.productId === selected.productId)) return;
+
+        setProductInput([...productInput, { 
+            productId: selected.productId, 
+            productName: selected.productName, 
+            quantity: "", 
+            salePrice: Number(selected.productSellingPrice ?? 0) 
+        }]);
+        setSelectedProductId("");
+    };
+
+    const removeProduct = (productId) => {
+        setProductInput(productInput.filter(p => p.productId !== productId));
+    };
+
+    const handleItemChange = (index, field, value) => {
+        const updated = [...productInput];
+        updated[index][field] = value;
+        setProductInput(updated);
+
+        const product = allProducts.find(p => p.productId === updated[index].productId);
+        if (field === "quantity" && product && parseInt(value) > product.productQuantity) {
+            setStockError(true);
+        } else {
+            setStockError(false);
+        }
+    };
+
+    const closeModal = () => {
+        if (isSubmitting) return;
+        showModal(false);
+    };
+
+    const submitSale = async () => {
+        if (isSubmitting || hasStockError || hasPaymentError || hasCustomerError) return;
+        const items = productInput.filter(i => i.productId && i.quantity && i.salePrice);
+        if (items.length === 0) {
+            toast.error("Add at least one valid item");
+            return;
+        }
+        setIsSubmitting(true);
+        try {
+            const requestId = (globalThis.crypto?.randomUUID?.() || `sale-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+            const res = await fetch(`${API_URL}/api/sales`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    customerId: customerId || 9,
+                    items: items.map((i) => ({
+                        productId: i.productId,
+                        quantity: Number(i.quantity),
+                        salePrice: Number(i.salePrice),
+                    })),
+                    payment: {
+                        salePaymentType: payment.salePaymentType,
+                        salePaymentAmount: Number(payment.salePaymentAmount || 0),
+                    },
+                    credit: {
+                        saleCreditAmount: totalSaleAmount - Number(payment.salePaymentAmount || 0),
+                        saleCreditDueDate: credit.saleCreditDueDate
+                    },
+                    requestId,
+                })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw new Error(data.message || 'Failed to create sale');
+            }
+            showModal(false);
+            setProductInput([{ productId: "", productName: "", quantity: "", salePrice: "" }]);
+            setPayment({ salePaymentType: "cash", salePaymentAmount: "" });
+            setCredit({ saleCreditDueDate: "" });
+            setSelectedProductId("");
+            fetchSales();
+            toast.success(data.idempotent ? 'Sale already recorded' : 'Sale created successfully');
+        } catch (err) {
+            toast.error(err.message || "Failed to create sale");
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
+    const [credit,setCredit] = useState({
+        saleCreditDueDate:""
     });
-
-    //add empty item row
-    const addItem = () => {setItems([...items, { productId: "", quantity: "", salePrice: "" }]);};
-
-    //to update specific items
-    const updateItem = (index, field, value) => {
-        const updatedItems = [...items];
-        updatedItems[index][field] = value;
-        setItems(updatedItems);
-    };
-    //credit 2 week period
-    const today = new Date();
-    const dueDate = new Date(today);
-    dueDate.setDate(today.getDate() + 14);
-    const dueDateFormatted = dueDate.toISOString().split('T')[0];
-    // total amount of all the sales items
-    const totalAmount = items.reduce((sum, item) => sum + (item.salePrice * item.quantity), 0);
-
-    //the req.body fot the save
-    const saleData = {
-    customerId: parseInt(customerId)|| 9,
-    items: items,
-    payment: payment,
-    credit: {
-        saleCreditAmount: totalAmount-payment.salePaymentAmount,
-        saleCreditDueDate: dueDateFormatted,
-    }
-    };
-    //give total sales amount
-    const totalSaleAmount = items.reduce((sum, item) => sum + (parseFloat(item.salePrice || 0) * parseFloat(item.quantity || 0)), 0);
-    //error is when payment type is credit and customer is walk-in
     const hasCustomerError = payment.salePaymentType === "credit" && (!customerId || customerId === "9");
-    const hasStockError = items.some(item => {
-    const selectedProduct = product.find(p => p.productId === parseInt(item.productId));
-    return selectedProduct && parseInt(item.quantity) > selectedProduct.productQuantity;
-    });
+    const totalAmount = productInput.reduce((sum, item) => {
+                        return sum + (item.quantity * item.salePrice);
+                        }, 0);
     const hasPaymentError = parseFloat(payment.salePaymentAmount || 0) !== totalSaleAmount && payment.salePaymentType !== "credit";
+    const hasStockError = productInput.some(item => {
+                        const product = allProducts.find(p => p.productId === parseInt(item.productId));
+                        return product && parseInt(item.quantity) > product.productQuantity;
+                    });
     return(
-            <div>
-                <div className={styles.top}>
-                    <h1 className={styles.title}>Sales</h1>
-                    <button type="button" className={styles.addButton} onClick={()=>{setShowAddModel(true)}}>+  New Sales</button>
-                    {showAddModel && (
-                    <div className={styles.overlay}>
-                        <div className={saleStyle.model}>
-                            <button type="button" onClick={() => {
-                                setShowAddModel(false);
-                                setItems([{ productId: "", quantity: "", salePrice: "" }]);
-                                    }} className={styles.closeBtn}>
-                                <FaTimes/>
-                            </button>
-                            {items.map((item, index) => (
-                                <div key={index} className={saleStyle.itemRow}>
-                                    <div className={saleStyle.deleteButton} >
-                                    <p>Item {index+1}</p>
-                                    {index > 0 && (
-                                        <button className={saleStyle.deleteIcon} type="button" onClick={() => {
-                                            const updatedItems = items.filter((_, i) => i !== index);
-                                            setItems(updatedItems);
-                                        }}><FaTrash /></button>
-                                    )}
-                                    </div>
-                                    <div className={saleStyle.field}>
-                                    <label htmlFor="productId">Product</label>
-                                    <select name="product" id="SelectProduct"
-                                    onChange={(e) => {
-                                        const selected = product.find(p => p.productId === parseInt(e.target.value));
-                                            updateItem(index, "productId", e.target.value);
-                                            updateItem(index, "salePrice", selected.productSellingPrice);
-                                        }} >
-                                    <option>--Select--</option>
-                                    {product.map(p => (
-                                    <option key={p.productId} value={p.productId} 
-                                    >{p.productName}</option>
-                                    ))}
-                                    </select>
-                                    </div>
-                                    <div className={saleStyle.field}>
-                                    <label htmlFor="quantity">Quantity</label>
-                                    <input 
-                                    value={item.quantity} 
-                                    onChange={(e) => updateItem(index, "quantity", e.target.value)} 
-                                    className={saleStyle.lables}/>
+        <div>
+            <div className={styles.top}>
+                <h1 className={styles.title}>Sales</h1>
+                <button className={styles.add} onClick={() => showModal(true)}>+Add Sale</button>
+            </div>
 
-                                    {(()=>{
-                                        const selectedQuantity = product.find(p=> p.productId === parseInt(item.productId));
-                                        if(selectedQuantity && (item.quantity) > (selectedQuantity.productQuantity)){
-                                            return <p style={{ color: "#E53935", fontSize: "12px" }}>Warning: There Are only {selectedQuantity.quantity}, Please decrease the quantity!</p>;
-                                        }
-                                        return null;
-                                    })()}
-                                    
-                                    </div>
-                                  {/*this should be inserted when choosing product but it will allow editing but show warning if we decrease more than the actual purchasing price */}
-                                    <div className={saleStyle.field}>
-                                    <label htmlFor="salePrice">selling Price</label>
-                                    <input 
-                                    value={item.salePrice} 
-                                    onChange={(e) => updateItem(index, "salePrice", e.target.value)} 
-                                    />
-                                    {(() => {
-                                        const selectedProduct = product.find(p => p.productId === parseInt(item.productId));
-                                        if (selectedProduct && parseFloat(item.salePrice) < parseFloat(selectedProduct.productPurchasingPrice)) {
-                                            return <p style={{ color: "#E53935", fontSize: "12px" }}>Warning: Selling price is below purchasing price!</p>;
-                                        }
-                                        return null;
-                                    })()}
-                                    </div>
+            <div className={styles.adjust}>
+                <input type="text" placeholder="Search..." className={styles.search} onChange={handleSearch}/>
+                <select className={styles.filter} onChange={(e) => setFilterBy(e.target.value)}>
+                    <option value="">--Filter by--</option>
+                    <option value="date">Date</option>
+                    <option value="name">Name</option>
+                    <option value="amount">Amount</option>
+                    <option value="id">ID</option>
+                </select>
+                <select className={styles.filter} onChange={(e) => setPaymentFilter(e.target.value)}>
+                    <option value="">All Payments</option>
+                    <option value="cash">Cash</option>
+                    <option value="mobile_banking">Mobile Banking</option>
+                    <option value="credit">Credit</option>
+                </select>
+            </div>
+
+            {modal && <div className={styles.overlay}>
+                        <div className={styles.model}>
+                            <div className={styles.modelHeder}>
+                                <h4>Add Sale</h4>
+                                <button onClick={closeModal} type="button" disabled={isSubmitting}><FaTimes/></button>
+                            </div>
+                            <div className={styles.modelForm}>
+                                <label className={styles.productName} htmlFor="name">Customer Name: </label>
+                                <select className={styles.proName} name="name" id="name" value={customerId} onChange={(e)=>setCustomerId(e.target.value)}>
+                                    <option value="">--Select--</option>
+                                    {customers.map(c=>{
+                                        return <option key={c.customerId} value={c.customerId}>
+                                            {c.customerName}
+                                        </option>
+                                    })}
+                                </select>
+
+                                <label>Product: </label>
+                                <div className={saleStyle.adjust}>
+                                    <select value={selectedProductId} onChange={(e) => setSelectedProductId(e.target.value)}>
+                                        <option value="">--Select--</option>
+                                        {allProducts.filter(p => p.productQuantity > 0 || Number(p.isActive) === 1).map(p => (
+                                            <option key={p.productId} value={p.productId}>{p.productName}</option>
+                                        ))}
+                                    </select>
+                                    <button type="button" className={saleStyle.addBtn} onClick={addProduct}>+ Add</button>
                                 </div>
+
+                                {productInput.filter(p => p.productId).map((item, index) => (
+                                    <div key={item.productId} className={saleStyle.productRow}>
+                                        <span>{item.productName}</span>
+                                        <input type="number" placeholder="Qty" value={item.quantity} onChange={(e) => handleItemChange(index, "quantity", e.target.value)} />
+                                        <input type="number" placeholder="Price" value={item.salePrice} onChange={(e) => handleItemChange(index, "salePrice", e.target.value)} />
+                                        <button type="button" className={saleStyle.removeBtn} onClick={() => removeProduct(item.productId)}>x</button>
+                                        {(() => {
+                                            const product = allProducts.find(p => p.productId === parseInt(item.productId));
+                                            if (product && parseInt(item.quantity) > product.productQuantity) {
+                                                return <p style={{ color: "red", fontSize: "12px" }}>Only {product.productQuantity} in stock</p>;
+                                            }
+                                            return null;
+                                        })()}
+                                    </div>
                                 ))}
-                                <label htmlFor="total">Total Amount</label>
-                                <p>The Total amount is {totalSaleAmount}</p>
-                                {/* if payment method is set to credit this can be allowed to be 0 and less than the selling price but if not the actual price must be payed. */}
-                                <label htmlFor="amountPayed">Sale Payment Amount</label>
-                                <input id="amountPayed" value={payment.salePaymentAmount}onChange={(e) => setPayment({...payment, salePaymentAmount: e.target.value})}/>
-                                <label htmlFor="paymentMethod">Choose Payment Method</label>
+
+                                <label htmlFor="paymentMethod">Payment Method: </label>
                                 <select id= "paymentMethod" value={payment.salePaymentType} onChange={(e)=>setPayment({...payment,salePaymentType: e.target.value})}>
-                                    <option value="cash"defaultChecked>Cash</option>
+                                    <option value="cash">Cash</option>
                                     <option value="mobile_banking">Mobile Banking</option>
                                     <option value="credit">Credit</option>
                                 </select>
-                                    {hasPaymentError && (
-                                        <p style={{ color: "#E53935", fontSize: "12px" }}>
-                                            Warning: Payment amount doesn't match total. Set payment method to Credit.
-                                        </p>
-                                    )}
-                                <label htmlFor="customer">
-                                    Insert Customer
-                                </label>
-                                <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
-                                    <option value="">Walk-in Customer</option>
-                                    {customers.map(c => (
-                                        <option key={c.customerId} value={c.customerId}>{c.customerName}</option>
-                                    ))}
-                                </select>
-                                {hasCustomerError && (
-                                        <p style={{ color: "#E53935", fontSize: "12px" }}>
-                                            Warning:  Credit sales require a registered customer, not Walk-in.
-                                        </p>
+                                <label htmlFor="payedAmount">Payed Amount:</label>
+                                <input type="text" id="payedAmount" value={payment.salePaymentAmount} onChange={(e)=>setPayment({...payment,salePaymentAmount:e.target.value})}/>
+                                {payment.salePaymentType === "credit" && (
+                                    <div className={saleStyle.creditSection}>
+                                        <p className={saleStyle.creditTitle}>Credit Details</p>
+                                        
+                                        <label htmlFor="creditAmount">Credit Amount: </label>
+                                        <input type="text" id="creditAmount" value={totalAmount-payment.salePaymentAmount} readOnly onChange={(e)=>setCredit({...credit,saleCreditAmount:e.target.value})}/>
+                                        
+                                        <label htmlFor="DueDate">Due Date: </label>
+                                        <input type="date" id="DueDate" value={credit.saleCreditDueDate} onChange={(e)=>setCredit({...credit,saleCreditDueDate:e.target.value})}/>
+                                    </div>
                                 )}
-
-                            <div className={saleStyle.bot}>
-                            <button type="button" className={saleStyle.addButton} onClick={addItem}>Add Item</button>
-                            <button type="submit" className={saleStyle.submit} disabled={hasStockError || hasPaymentError||hasCustomerError} onClick={()=>{
-                                                            fetch(`${API_URL}/api/sales`, {
-                                                                method: 'POST',
-                                                                headers: { 'Content-Type': 'application/json' },
-                                                                body: JSON.stringify(saleData)
-                                                            })
-                                                            .then(async res => {
-                                                                const data = await res.json();
-                                                                if (!res.ok) {
-                                                                    throw new Error(data.message || 'Failed to add data');
-                                                                }
-                                                                setShowAddModel(false);
-                                                                setItems([{ productId: "", quantity: "", salePrice: "" }]);
-                                                                setPayment({ salePaymentType: "cash", salePaymentAmount: "" });
-                                                                setCustomerId("");
-                                                                fetchSales();
-                                                            })
-                                                            .catch(err => {
-                                                                toast.error(err.message);
-                                                            })
-                                                        }}>Save</button>
+                                {hasPaymentError && (
+                                    <p style={{ color: "red", fontSize: "12px" }}>Payed amount must equal total amount ({totalSaleAmount})</p>
+                                )}
+                                {payment.salePaymentType === "credit" && (!customerId || customerId === "9") && (
+                                    <p style={{ color: "red", fontSize: "12px" }}>Please select a registered customer for credit sales</p>
+                                )}
+                                <p className={saleStyle.total}>Total: {totalSaleAmount} birr</p>
                             </div>
+                            <button type="button" className={saleStyle.submit} disabled={isSubmitting || hasStockError || hasPaymentError||hasCustomerError} onClick={submitSale}>{isSubmitting ? "Saving..." : "Submit"}</button>
                         </div>
-                    </div> 
-                    )}   
-                </div>
-    
-                <div className={styles.adjust}>
-                    <input type="text" placeholder="Search..." className={styles.search} onChange={(e)=>setSearchTerm(e.target.value)}/>
-                    <select   className={styles.filter}  onChange={(e) => setPaymentFilter(e.target.value)}>
-                        <option value="">All Payment Types</option>
-                        <option value="cash">Cash</option>
-                        <option value="mobile_banking">Mobile Banking</option>
-                        <option value="credit">Credit</option>
-                    </select>
-                </div>    
-                <table className={styles.table}>
-                    <thead className={styles.header}>
-                        <tr>    
-                            <th className={styles.names}>Date</th>
-                            <th className={styles.names}>Time</th>
-                            <th className={styles.names}>Total Amount</th>
-                            <th className={styles.names}>Payment Type</th>
-                            <th className={styles.names}>Customer Name</th>
-                        </tr>
-                    </thead>
-                    <tbody className={styles.body}>
-                        {sortedSales.filter(item => {
-                            const matchesSearch = item.customerName.toLowerCase().includes(searchTerm.toLowerCase());
-                            const matchesPayment = paymentFilter === "" || item.salePaymentType === paymentFilter;
-                            return matchesSearch && matchesPayment;
-                        })
-                        .map(item => (
-                            <tr key={item.saleId} onClick={() => {
+                    </div>}
+                    <table className={styles.table}>
+                        <thead className={styles.header}>
+                            <tr>
+                                <th className={styles.names}>ID</th>
+                                <th className={styles.names}>Date</th>
+                                <th className={styles.names}>Amount</th>
+                                <th className={styles.names}>Payment</th>
+                            </tr>
+                        </thead>
+                        <tbody className={styles.body}>
+                            {sortedSales.filter(item => {
+                                const matchesSearch = String(item.saleId).includes(searchTerm) || String(item.saleDate).includes(searchTerm);
+                                const matchesPayment = paymentFilter === "" || item.salePaymentType === paymentFilter;
+                                return matchesSearch && matchesPayment;
+                            }).map(item =>(
+                                <tr key={item.saleId} onClick={() => {
+                                    setSelectedSales(null);
                                     fetch(`${API_URL}/api/sales/${item.saleId}`)
                                         .then(res => res.json())
-                                        .then(data => {
-                                            setSelectedSales(data);
-                                        });
-                                }}>
-                                <td className={styles.att}>{item.saleDate}</td>
-                                <td className={styles.att}>{item.saleTime}</td>
-                                <td className={styles.att}>{item.saleTotalAmount}</td>
-                                <td className={styles.att}>{item.salePaymentType}</td>
-                                <td className={styles.att}>{item.customerName}</td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-                {
-                    selectedSales && (
-                        <div className={styles.overlay}>
-                            <div className={saleStyle.model}>
-                                <button className ={ styles.closeBtn} type="button" onClick={() => setSelectedSales(null)}>
-                                <FaTimes/>
-                            </button>
-                                {/* Sale summary */}
-                                <label htmlFor="date"> Date</label>
+                                        .then(data => setSelectedSales(data))
+                                        .catch(() => toast.error("Failed to load sale details"));
+                                }} style={{ cursor: "pointer" }}>
+                                    <td className={styles.att}>{item.saleId}</td>
+                                    <td className={styles.att}>{item.saleDate}</td>
+                                    <td className={styles.att}>{item.saleTotalAmount}</td>
+                                    <td className={styles.att}>{item.salePaymentType}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                    {selectedSales && (
+                    <div className={styles.overlay}>
+                        <div className={styles.model}>
+                            <button onClick={() => setSelectedSales(null)} className={styles.closeBtn}><FaTimes/></button>
+                            <h3>Sale Details</h3>
+                            <div className={styles.modelForm}>
+                                <label>Sale Date: </label>
                                 <input value={selectedSales.sales[0].saleDate} disabled/>
-                                <label htmlFor="payment type">Payment Method</label>
+                                <label>Payment Method: </label>
                                 <input value={selectedSales.payment[0].salePaymentType} disabled/>
-                                <label htmlFor="total">Total Amount</label>
+                                <label>Amount Paid: </label>
                                 <input value={selectedSales.sales[0].saleTotalAmount} disabled/>
-
-                                {/* Customer */}
-                                <label htmlFor="name">Customer Name</label>
+                                <label>Quantity: </label>
+                                <input value={selectedSales.items.reduce((sum, item) => sum + item.quantity, 0)} disabled/>
+                                <label>Customer Name: </label>
                                 <input value={customers.find(c => c.customerId === selectedSales.sales[0].customerId)?.customerName || "Walk-in"} disabled/>
-
-                                {/* Items */}
-                                <label htmlFor="items">Sale Items</label>
-                                {selectedSales.items.map((item, index) => {
-                                    const productName = product.find(p => p.productId === parseInt(item.productId))?.productName || "Unknown";
-                                    return(<div key={index}>
-                                        <p>Product Name:{productName}| Qty: {item.quantity} | Price: {item.salePrice}</p>
-                                    </div>
-                                    )
-                                })}
+                                <label>Sale Time: </label>
+                                <input value={selectedSales.sales[0].saleTime} disabled/>
+                                <h4 className={saleStyle.sectionTitle}>Products</h4>
+                                <div className={saleStyle.productList}>
+                                    {selectedSales.items.map((item, index) => {
+                                        const product = allProducts.find(p => p.productId === item.ProductId);
+                                        return (
+                                            <div key={index} className={saleStyle.productCard}>
+                                                <p className={saleStyle.productName}>{product?.productName || "Unknown"}</p>
+                                                <div className={saleStyle.productDetails}>
+                                                    <span>Qty: {item.quantity}</span>
+                                                    <span>Price: {item.salePrice} birr</span>
+                                                    <span>Subtotal: {item.quantity * item.salePrice} birr</span>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
                             </div>
                         </div>
-                    )
-                }
-            </div>
-        )
+                    </div>
+                )}
+        </div>
+    )
 }
-
-export default Sales
+export default Sales;

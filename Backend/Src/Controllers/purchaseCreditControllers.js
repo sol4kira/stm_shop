@@ -1,4 +1,10 @@
-const db =require('../Config/db');
+﻿const db =require('../Config/db');
+
+function toMoney(value) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return null;
+    return Math.round(num * 100) / 100;
+}
 
 //Get all Purchase Credit
 const  getPurchaseCredit = async(req,res)=>{
@@ -41,7 +47,7 @@ const getPurchaseCreditById = async(req, res)=>{
     }
 };
 
-// Get Purchase Credit by supplier id 
+// Get Purchase Credit by Customer id 
 const getPurchaseCreditBySupplierId = async(req, res)=>{
     const {supplierId} = req.params;
 
@@ -65,76 +71,6 @@ const getPurchaseCreditBySupplierId = async(req, res)=>{
     }
 };
 
-//Credit Payment Made 
-const createPurchaseCreditPayment = async (req, res) => {
-    
-    const { creditId } = req.params;
-    const { purchaseCreditPaymentAmount } = req.body;
-    const connection = await db.getConnection();
-    try {
-        await connection.beginTransaction();
-        // Step 1: Check if credit exists
-        const [creditRows] = await connection.query(
-            'SELECT purchaseCreditAmount FROM purchase_credit WHERE purchaseCreditId = ?', [creditId]
-        );
-
-        if (creditRows.length === 0) {
-            await connection.rollback();
-            return res.status(404).json({ message: 'Purchase credit not found' });
-        }
-
-        // Step 2: Check if already fully paid
-        if (creditRows[0].purchaseCreditAmount <= 0) {
-            await connection.rollback();
-            return res.status(400).json({ message: 'This credit is already fully paid' });
-        }
-
-        // Step 3: Validate payment amount
-        if (
-            purchaseCreditPaymentAmount === undefined ||
-            purchaseCreditPaymentAmount === null ||
-            purchaseCreditPaymentAmount <= 0
-        ) {
-            await connection.rollback();
-        
-            return res.status(400).json({
-                message: 'Payment amount must be greater than 0'
-            });
-        }
-
-        // Step 4: Calculate remaining amount
-        let finalAmount;
-        if(purchaseCreditPaymentAmount<=creditRows[0].purchaseCreditAmount){
-        finalAmount = creditRows[0].purchaseCreditAmount - purchaseCreditPaymentAmount;
-        }else{
-            await connection.rollback();
-            return res.status(400).json({message:"The payment amount can't be greater than the the remaining amount "})
-        }
-
-        // Step 5: Insert payment record
-        await connection.query(
-            'INSERT INTO purchase_credit_payment(purchaseCreditPaymentAmount, purchaseCreditId) VALUES (?, ?)',
-            [purchaseCreditPaymentAmount, creditId]
-        );
-        // Step 6: Update credit amount
-        await connection.query(
-            'UPDATE purchase_credit SET purchaseCreditAmount = ? WHERE purchaseCreditId = ?',
-            [finalAmount, creditId]
-        );
-        await connection.commit();
-        res.status(201).json({
-            message: 'Payment recorded successfully',
-            remainingAmount: finalAmount
-        });
-
-    } catch (error) {
-        await connection.rollback();
-        res.status(500).json({ message: 'Server error', error: error.message });
-    }finally{
-        connection.release();
-    }
-};
-
 const getPurchaseCreditPayments = async(req, res) => {
     const {creditId} = req.params;
     try {
@@ -151,11 +87,125 @@ const getPurchaseCreditPayments = async(req, res) => {
         res.status(500).json({message: 'Server error.', error: error.message});
     }
 };
+//Credit Payment Made 
+const createPurchaseCreditPayment = async (req, res) => {
+    const { creditId } = req.params;
+    const { purchaseCreditPaymentAmount, requestId } = req.body || {};
+    const paymentAmount = toMoney(purchaseCreditPaymentAmount);
+    const normalizedRequestId = typeof requestId === 'string' ? requestId.trim() : '';
 
-//get purchase credit top 5
+    if (!normalizedRequestId) {
+        return res.status(400).json({ message: 'requestId is required' });
+    }
+    if (paymentAmount === null || paymentAmount <= 0) {
+        return res.status(400).json({ message: 'A valid payment amount is required' });
+    }
+
+    let conn;
+    try {
+        conn = await db.getConnection();
+        await conn.beginTransaction();
+
+        const [creditRows] = await conn.query(
+            'SELECT purchaseCreditAmount FROM purchase_credit WHERE purchaseCreditId = ? FOR UPDATE',
+            [creditId]
+        );
+
+        if (creditRows.length === 0) {
+            await conn.rollback();
+            return res.status(404).json({ message: 'purchase credit not found' });
+        }
+
+        const currentAmount = toMoney(creditRows[0].purchaseCreditAmount);
+        if (currentAmount === null) {
+            await conn.rollback();
+            return res.status(500).json({ message: 'Invalid credit amount state' });
+        }
+
+        const [existingPayments] = await conn.query(
+            `SELECT purchaseCreditPaymentId, purchaseCreditPaymentAmount
+             FROM purchase_credit_payment
+             WHERE purchaseCreditId = ? AND requestId = ?
+             LIMIT 1`,
+            [creditId, normalizedRequestId]
+        );
+
+        if (existingPayments.length > 0) {
+            await conn.commit();
+            return res.status(200).json({
+                message: 'Payment already recorded',
+                remainingAmount: currentAmount,
+                paymentId: existingPayments[0].purchaseCreditPaymentId,
+                requestId: normalizedRequestId,
+                idempotent: true,
+            });
+        }
+
+        if (currentAmount <= 0) {
+            await conn.rollback();
+            return res.status(400).json({ message: 'This credit is already fully paid' });
+        }
+
+        if (paymentAmount > currentAmount) {
+            await conn.rollback();
+            return res.status(400).json({ message: 'Payment amount exceeds remaining credit amount' });
+        }
+
+        const finalAmount = toMoney(currentAmount - paymentAmount);
+        const [insertResult] = await conn.query(
+            'INSERT INTO purchase_credit_payment(purchaseCreditPaymentAmount, purchaseCreditId, requestId) VALUES (?, ?, ?)',
+            [paymentAmount, creditId, normalizedRequestId]
+        );
+
+        await conn.query(
+            'UPDATE purchase_credit SET purchaseCreditAmount = ? WHERE purchaseCreditId = ?',
+            [finalAmount, creditId]
+        );
+
+        await conn.commit();
+        return res.status(201).json({
+            message: 'Payment recorded successfully',
+            remainingAmount: finalAmount,
+            paymentId: insertResult.insertId,
+            requestId: normalizedRequestId,
+            idempotent: false,
+        });
+
+    } catch (error) {
+        if (conn) {
+            try { await conn.rollback(); } catch (_) {}
+        }
+        if (error && (error.code === 'ER_DUP_ENTRY' || error.errno === 1062)) {
+            try {
+                const [rows] = await db.query(
+                    `SELECT p.purchaseCreditPaymentId, c.purchaseCreditAmount
+                     FROM purchase_credit_payment p
+                     JOIN purchase_credit c ON c.purchaseCreditId = p.purchaseCreditId
+                     WHERE p.purchaseCreditId = ? AND p.requestId = ?
+                     LIMIT 1`,
+                    [creditId, normalizedRequestId]
+                );
+                if (rows.length > 0) {
+                    return res.status(200).json({
+                        message: 'Payment already recorded',
+                        remainingAmount: toMoney(rows[0].purchaseCreditAmount),
+                        paymentId: rows[0].purchaseCreditPaymentId,
+                        requestId: normalizedRequestId,
+                        idempotent: true,
+                    });
+                }
+            } catch (_) {}
+        }
+        return res.status(500).json({ message: 'Server error', error: error.message });
+    } finally {
+        if (conn) conn.release();
+    }
+};
+
+//get supplier credit top 5
 const getDashboardSupplierCredit = async (req, res) => {
     try {
-        const [products] = await db.query(
+        const [credit] = await db.query(
             `SELECT s.supplierName,pc.purchaseCreditAmount,pc.purchaseCreditDueDate,pc.purchaseId
             FROM purchase_credit pc
             JOIN supplier s ON pc.supplierId = s.supplierId
@@ -163,7 +213,7 @@ const getDashboardSupplierCredit = async (req, res) => {
             ORDER BY pc.purchaseCreditDueDate ASC
             LIMIT 5`
         );
-        res.status(200).json(products);
+        res.status(200).json(credit);
     } catch (error) {
         res.status(500).json({ message: 'Server error', error: error.message });
     }

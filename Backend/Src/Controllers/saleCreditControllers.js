@@ -1,4 +1,10 @@
-const db =require('../Config/db');
+﻿const db =require('../Config/db');
+
+function toMoney(value) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return null;
+    return Math.round(num * 100) / 100;
+}
 
 //Get all sale Credit
 const  getSaleCredit = async(req,res)=>{
@@ -85,43 +91,117 @@ const getSaleCreditPayments = async(req, res) => {
 
 //Credit Payment Made 
 const createSaleCreditPayment = async (req, res) => {
-    const {creditId } = req.params;
-    const { saleCreditPaymentAmount } = req.body;
+    const { creditId } = req.params;
+    const { saleCreditPaymentAmount, requestId } = req.body || {};
+    const paymentAmount = toMoney(saleCreditPaymentAmount);
+    const normalizedRequestId = typeof requestId === 'string' ? requestId.trim() : '';
 
+    if (!normalizedRequestId) {
+        return res.status(400).json({ message: 'requestId is required' });
+    }
+    if (paymentAmount === null || paymentAmount <= 0) {
+        return res.status(400).json({ message: 'A valid payment amount is required' });
+    }
+
+    let conn;
     try {
-        const [saleRows] = await db.query(
-            'SELECT saleCreditAmount FROM sale_credit WHERE saleCreditId = ?', [creditId]
+        conn = await db.getConnection();
+        await conn.beginTransaction();
+
+        const [saleRows] = await conn.query(
+            'SELECT saleCreditAmount FROM sale_credit WHERE saleCreditId = ? FOR UPDATE',
+            [creditId]
         );
 
         if (saleRows.length === 0) {
+            await conn.rollback();
             return res.status(404).json({ message: 'sale credit not found' });
         }
-        if (saleRows[0].saleCreditAmount <= 0) {
+
+        const currentAmount = toMoney(saleRows[0].saleCreditAmount);
+        if (currentAmount === null) {
+            await conn.rollback();
+            return res.status(500).json({ message: 'Invalid credit amount state' });
+        }
+
+        const [existingPayments] = await conn.query(
+            `SELECT saleCreditPaymentId, saleCreditPaymentAmount
+             FROM sale_credit_payment
+             WHERE saleCreditId = ? AND requestId = ?
+             LIMIT 1`,
+            [creditId, normalizedRequestId]
+        );
+
+        if (existingPayments.length > 0) {
+            await conn.commit();
+            return res.status(200).json({
+                message: 'Payment already recorded',
+                remainingAmount: currentAmount,
+                paymentId: existingPayments[0].saleCreditPaymentId,
+                requestId: normalizedRequestId,
+                idempotent: true,
+            });
+        }
+
+        if (currentAmount <= 0) {
+            await conn.rollback();
             return res.status(400).json({ message: 'This credit is already fully paid' });
         }
 
-        if (!saleCreditPaymentAmount) {
-            return res.status(400).json({ message: 'Payment amount is required' });
+        if (paymentAmount > currentAmount) {
+            await conn.rollback();
+            return res.status(400).json({ message: 'Payment amount exceeds remaining credit amount' });
         }
 
-        const finalAmount = saleRows[0].saleCreditAmount - saleCreditPaymentAmount;
+        const finalAmount = toMoney(currentAmount - paymentAmount);
 
-        await db.query(
-            'INSERT INTO sale_credit_payment(saleCreditPaymentAmount, saleCreditId) VALUES (?, ?)',
-            [saleCreditPaymentAmount, creditId]
+        const [insertResult] = await conn.query(
+            'INSERT INTO sale_credit_payment(saleCreditPaymentAmount, saleCreditId, requestId) VALUES (?, ?, ?)',
+            [paymentAmount, creditId, normalizedRequestId]
         );
-        await db.query(
+        await conn.query(
             'UPDATE sale_credit SET saleCreditAmount = ? WHERE saleCreditId = ?',
             [finalAmount, creditId]
         );
 
-        res.status(201).json({
+        await conn.commit();
+        return res.status(201).json({
             message: 'Payment recorded successfully',
-            remainingAmount: finalAmount
+            remainingAmount: finalAmount,
+            paymentId: insertResult.insertId,
+            requestId: normalizedRequestId,
+            idempotent: false,
         });
 
     } catch (error) {
-        res.status(500).json({ message: 'Server error', error: error.message });
+        if (conn) {
+            try { await conn.rollback(); } catch (_) {}
+        }
+        // Idempotency race: if unique requestId exists, return existing record.
+        if (error && (error.code === 'ER_DUP_ENTRY' || error.errno === 1062)) {
+            try {
+                const [rows] = await db.query(
+                    `SELECT p.saleCreditPaymentId, c.saleCreditAmount
+                     FROM sale_credit_payment p
+                     JOIN sale_credit c ON c.saleCreditId = p.saleCreditId
+                     WHERE p.saleCreditId = ? AND p.requestId = ?
+                     LIMIT 1`,
+                    [creditId, normalizedRequestId]
+                );
+                if (rows.length > 0) {
+                    return res.status(200).json({
+                        message: 'Payment already recorded',
+                        remainingAmount: toMoney(rows[0].saleCreditAmount),
+                        paymentId: rows[0].saleCreditPaymentId,
+                        requestId: normalizedRequestId,
+                        idempotent: true,
+                    });
+                }
+            } catch (_) {}
+        }
+        return res.status(500).json({ message: 'Server error', error: error.message });
+    } finally {
+        if (conn) conn.release();
     }
 };
 

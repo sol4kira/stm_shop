@@ -1,3 +1,5 @@
+﻿-- Canonical schema (empty DB / pre-launch) including idempotency keys for credit payments and sales.
+-- Use this instead of the old schema when provisioning a fresh MySQL 8.0.16+ database.
 
 CREATE TABLE customer(
     customerId          int primary key auto_increment ,
@@ -27,7 +29,9 @@ CREATE TABLE sale(
     saleDate         datetime not null default current_timestamp,
     saleTotalAmount  decimal(10,2) not null,
     customerId       INT NOT NULL,
-    FOREIGN KEY (customerId) REFERENCES customer(customerId)
+    requestId        VARCHAR(64) NULL,
+    FOREIGN KEY (customerId) REFERENCES customer(customerId),
+    UNIQUE KEY uq_sale_request (requestId)
 );
 
 CREATE TABLE sale_item(
@@ -64,7 +68,9 @@ CREATE TABLE sale_credit_payment(
     saleCreditPaymentDate    datetime not null default current_timestamp,
     saleCreditPaymentAmount  decimal(10,2) not null,
     saleCreditId             INT NOT NULL,
-    FOREIGN KEY (saleCreditId) REFERENCES sale_credit(saleCreditId)
+    requestId                VARCHAR(64) NULL,
+    FOREIGN KEY (saleCreditId) REFERENCES sale_credit(saleCreditId),
+    UNIQUE KEY uq_sale_credit_payment_request (saleCreditId, requestId)
 );
 
 CREATE TABLE purchase(
@@ -72,7 +78,9 @@ CREATE TABLE purchase(
     purchaseDate        datetime not null default current_timestamp,
     purchaseTotalAmount decimal(10,2),
     supplierId          INT NOT NULL,
-    FOREIGN KEY (supplierId) REFERENCES supplier(supplierId)
+    requestId           VARCHAR(64) NULL,
+    FOREIGN KEY (supplierId) REFERENCES supplier(supplierId),
+    UNIQUE KEY uq_purchase_request (requestId)
 );
 
 CREATE TABLE purchase_item(
@@ -109,7 +117,8 @@ create table purchase_credit_payment(
     purchaseCreditPaymentDate   datetime not null default current_timestamp,
     purchaseCreditPaymentAmount decimal(10,2) not null,
     purchaseCreditId            INT NOT NULL,
-    FOREIGN KEY (purchaseCreditId) REFERENCES purchase_credit(purchaseCreditId)
+    requestId                   VARCHAR(64) NULL,
+    FOREIGN KEY (purchaseCreditId) REFERENCES purchase_credit(purchaseCreditId),
+    UNIQUE KEY uq_purchase_credit_payment_request (purchaseCreditId, requestId)
 );
-
 

@@ -1,4 +1,4 @@
-import { useState,useEffect } from "react"
+﻿import { useState,useEffect } from "react"
 import styles from "./product.module.css"
 import purchaseStyle from "./sales.module.css"
 import { FaTimes } from "react-icons/fa";
@@ -30,343 +30,304 @@ function Purchase(){
     productQuantity: 0
     });
     const [supplier, setSupplier] = useState([]);
-    const [newSupplier,setNewSupplier]=useState({
-        supplierName:"",
-        supplierPhoneNumber:""
-    })
-    const fetchSales=(() =>{
-        fetch(`${API_URL}/api/purchase`)
-            .then(res => res.json())
-            .then(data => setPurchase(data));
-    })
-
-    useEffect(() => {
-        fetchSales();
-    fetch(`${API_URL}/api/supplier`)
-        .then(res => res.json())
-        .then(data => setSupplier(data));
-
-    fetch(`${API_URL}/api/products`)
-        .then(res => res.json())
-        .then(data => setProduct(data));
-
-    }, []);
-    
-    //sort sales
-    const purchaseWithName = purchase.map(s => ({
-    ...s,
-    supplierName: supplier.find(c => c.supplierId === s.supplierId)?.supplierName || "Unknown"
-    }));
-    
-    const sortedPurchase = [...purchaseWithName].sort((a, b) => {
-        if (filteredBy === "Date") {
-            return a.purchaseDate.localeCompare(b.purchaseDate);
-        } else if (filteredBy === "Total Amount") {
-            return a.purchaseTotalAmount - b.purchaseTotalAmount;
-        } else if (filteredBy === "supplier name") {
-            return a.supplierName.localeCompare(b.supplierName);
-        }
-        return (b.purchaseDate + b.purchaseTime).localeCompare(a.purchaseDate + a.purchaseTime);
+    const [credit, setCredit] = useState({
+    purchaseCreditAmount: "",
+    purchaseCreditDueDate: ""
     });
+    const [showNewProduct, setShowNewProduct] = useState(false);
+    const [isSubmitting, setIsSubmitting] = useState(false);
 
-    //add empty item row
-    const addItem = () => {setItems([...items, { productId: "", quantity: "", purchasePrice: "" }]);};
-
-    //to update specific items
-    const updateItem = (index, field, value) => {
-        const updatedItems = [...items];
-        updatedItems[index][field] = value;
-        setItems(updatedItems);
-    };
-    //credit 2 week period
-    const today = new Date();
-    const dueDate = new Date(today);
-    dueDate.setDate(today.getDate() + 14);
-    const dueDateFormatted = dueDate.toISOString().split('T')[0];
-    // total amount of all the purchase items
-    const totalAmount = items.reduce((sum, item) => sum + (item.purchasePrice * item.quantity), 0);
-
-    //the req.body fot the save
-    const purchaseData = {
-    supplierId: parseInt(supplierId),
-    items: items,
-    payment: payment,
-    credit: {
-        purchaseCreditAmount: totalAmount-payment.purchasePaymentAmount,
-        purchaseCreditDueDate: dueDateFormatted,
+    function handleChange(e){
+        setSearchTerm(e.target.value)
     }
+
+    const fetchPurchase = () =>{
+                fetch(`${API_URL}/api/purchase`)
+                .then(response=>response.json())
+                .then(data=>setPurchase(Array.isArray(data) ? data : []))
+                .catch(() => toast.error("Failed to load purchases"));
+            }
+        useEffect(()=>{
+            fetchPurchase()
+            fetch(`${API_URL}/api/product`)
+            .then(res=>res.json())
+            .then(data=>setProduct(Array.isArray(data) ? data : []))
+            .catch(() => toast.error("Failed to load products"));
+
+            fetch(`${API_URL}/api/supplier`)
+            .then(res=>res.json())
+            .then(data=>setSupplier(Array.isArray(data) ? data : []))
+            .catch(() => toast.error("Failed to load suppliers"));
+        },[])
+
+    const handleItemChange = (index, field, value) => {
+    const newItems = [...items];
+    newItems[index][field] = value;
+    if (field === "productId") {
+        const selected = product.find(p => p.productId === parseInt(value));
+        newItems[index].purchasePrice = selected ? Number(selected.productPurchasingPrice ?? 0) : "";
+    }
+    setItems(newItems);
     };
-    //give total purchase amount
-    const totalPurchaseAmount = items.reduce((sum, item) => sum + (parseFloat(item.purchasePrice || 0) * parseFloat(item.quantity || 0)), 0);
-    const hasPaymentError = parseFloat(payment.purchasePaymentAmount || 0) !== totalPurchaseAmount && payment.purchasePaymentType !== "credit";
-    const hasSupplierError = !supplierId
+
+    const closeModal = () => {
+        if (isSubmitting) return;
+        setShowAddModel(false);
+    };
+
+    const handleSubmit = async () => {
+        if (isSubmitting || hasPaymentError || hasCreditError) return;
+        const validItems = items.filter(i => i.productId && i.quantity && i.purchasePrice);
+        if (validItems.length === 0) {
+            toast.error("Add at least one valid item");
+            return;
+        }
+        setIsSubmitting(true);
+        try {
+            const requestId = (globalThis.crypto?.randomUUID?.() || `purchase-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+            const res = await fetch(`${API_URL}/api/purchase`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    supplierId: supplierId || 4,
+                    items: validItems.map((i) => ({
+                        productId: i.productId,
+                        quantity: Number(i.quantity),
+                        purchasePrice: Number(i.purchasePrice),
+                    })),
+                    payment: {
+                        purchasePaymentType: payment.purchasePaymentType,
+                        purchasePaymentAmount: Number(payment.purchasePaymentAmount || 0),
+                    },
+                    credit: {
+                        purchaseCreditAmount: totalAmount - Number(payment.purchasePaymentAmount || 0),
+                        purchaseCreditDueDate: credit.purchaseCreditDueDate,
+                    },
+                    requestId,
+                })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw new Error(data.message || "Failed to create purchase");
+            }
+            setShowAddModel(false);
+            fetchPurchase();
+            setItems([{ productId: "", quantity: "", purchasePrice: "" }]);
+            setSupplierId("");
+            setPayment({ purchasePaymentType: "cash", purchasePaymentAmount: "" });
+            setCredit({ purchaseCreditAmount: "", purchaseCreditDueDate: "" });
+            toast.success(data.idempotent ? "Purchase already recorded" : "Purchase created successfully");
+        } catch (err) {
+            toast.error(err.message || "Failed to create purchase");
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
+    const totalAmount = items.reduce((sum, item) => {
+                        return sum + (item.quantity * item.purchasePrice);
+                        }, 0);
+    const hasPaymentError = parseFloat(payment.purchasePaymentAmount || 0) !== totalAmount && payment.purchasePaymentType !== "credit";
+    const hasCreditError = payment.purchasePaymentType === "credit" && (!supplierId || supplierId === "4");
     return(
-            <div>
-                <div className={styles.top}>
-                    <h1 className={styles.title}>Purchase</h1>
-                    <button type="button" className={styles.addButton} onClick={()=>{setShowAddModel(true)}}>+  New Purchase</button>
-                    {showAddModel && (
-                    <div className={styles.overlay}>
-                        <div className={purchaseStyle.model}>
-                            <button type="button" onClick={() => {
-                                setShowAddModel(false);
-                                setItems([{ productId: "", quantity: "", purchasePrice: "" }]);
-                                    }} className={styles.closeBtn}>
-                                <FaTimes/>
-                            </button>
-                            {items.map((item, index) => (
-                                <div key={index} className={purchaseStyle.itemRow}>
-                                    <div className={purchaseStyle.deleteButton} >
-                                    <p>Item {index+1}</p>
-                                    {index > 0 && (
-                                        <button className={purchaseStyle.deleteIcon} type="button" onClick={() => {
-                                            const updatedItems = items.filter((_, i) => i !== index);
-                                            setItems(updatedItems);
-                                        }}><FaTrash /></button>
-                                    )}
-                                    </div>
-                                    <div className={purchaseStyle.field}>
-                                    <label htmlFor="productId">Product</label>
-                                    <select name="product" id="SelectProduct"
-                                    onChange={(e) => {
-                                        const value = e.target.value;
-                                        updateItem(index, "productId", value);
-                                        if (value !== "newProducts") {
-                                            const selected = product.find(p => p.productId === parseInt(value));
-                                            if (selected) updateItem(index, "purchasePrice", selected.productPurchasingPrice);
-                                        }
-                                    }}>
-                                    <option>--Select--</option>
-                                    {product.map(p => (
-                                    <option key={p.productId} value={p.productId} 
-                                    >{p.productName}</option>
-                                    ))}
-                                    <option value="newProducts">+ New Product</option>
-                                    </select>
-                                    {item.productId === "newProducts" &&(
-                                        <div className={purchaseStyle.addNew}>
-                                            <label htmlFor="productName">Product Name</label>
-                                            <input type="text" value={newProduct.productName} onChange={(e)=>setNewProduct({...newProduct, productName: e.target.value})}/>
+        <div>
+            <div className={styles.top}>
+                <h1 className={styles.title}>Purchases</h1>
+                <button className={styles.add} onClick={() => setShowAddModel(true)}>+Add Purchase</button>
+            </div>
 
-                                            <label htmlFor="color">Product Color</label>
-                                            <input type="text" value={newProduct.color} onChange={(e)=>setNewProduct({...newProduct, color: e.target.value})} />
+            <div className={styles.adjust}>
+                <input type="text" placeholder="Search..." className={styles.search} onChange={handleChange}/>
+                <select className={styles.filter} onChange={(e) => setFilteredBy(e.target.value)}>
+                    <option value="">--Filter by--</option>
+                    <option value="date">Date</option>
+                    <option value="amount">Amount</option>
+                    <option value="id">ID</option>
+                </select>
+                <select className={styles.filter} onChange={(e) => setPaymentFilter(e.target.value)}>
+                    <option value="">All Payments</option>
+                    <option value="cash">Cash</option>
+                    <option value="mobile_banking">Mobile Banking</option>
+                    <option value="credit">Credit</option>
+                </select>
+            </div>
 
-                                            <label htmlFor="productType">Product Type</label>
-                                            <input type="text" value={newProduct.productType} onChange={(e)=>setNewProduct({...newProduct, productType: e.target.value})} />
-
-                                            <label htmlFor="productDescription">Product Description</label>
-                                            <textarea name="productDescription" value={newProduct.productDescription} onChange={(e)=>setNewProduct({...newProduct, productDescription: e.target.value})}></textarea>
-                                                <button type="button" className={styles.addButton} onClick={() => {
-                                                    fetch(`${API_URL}/api/products`, {
-                                                        method: "POST",
-                                                        headers: { "Content-Type": "application/json" },
-                                                        body: JSON.stringify(newProduct)
-                                                    })
-                                                    .then(async res => {
-                                                        const data = await res.json();
-                                                        if (!res.ok) {
-                                                            throw new Error(data.message || 'Failed to add data');
-                                                        }
-                                                        updateItem(index, "productId", data.product_id);
-                                                        // refresh product list
-                                                        fetch(`{API_URL}/api/products`)
-                                                            .then(res => res.json())
-                                                            .then(data => setProduct(data));
-                                                    })
-                                                    .catch(err => {
-                                                        toast.error(err.message);
-                                                    })
-                                                }}>Save Product</button>
-                                            </div>
-                                    )}
-                                    </div>
-                                    <div className={purchaseStyle.field}>
-                                    <label htmlFor="quantity">Quantity</label>
-                                    <input 
-                                    value={item.quantity} 
-                                    onChange={(e) => updateItem(index, "quantity", e.target.value)} 
-                                    className={purchaseStyle.lables}/>
-                                    
-                                    </div>
-                                {/*this should be inserted when choosing product but it will allow editing but show warning if we decrease more than the actual purchasing price */}
-                                    <div className={purchaseStyle.field}>
-                                    <label htmlFor="purchasePrice">Purchasing Price</label>
-                                    <input 
-                                    value={item.purchasePrice} 
-                                    onChange={(e) => updateItem(index, "purchasePrice", e.target.value)} 
-                                    />
-                                    </div>
-                                </div>
-                                ))}
-                                <label htmlFor="total">Total Amount</label>
-                                <p>The Total amount is {totalPurchaseAmount}</p>
-                                {/* if payment method is set to credit this can be allowed to be 0 and less than the selling price but if not the actual price must be payed. */}
-                                <label htmlFor="amountPayed">Purchase Payment Amount</label>
-                                <input value={payment.purchasePaymentAmount}onChange={(e) => setPayment({...payment, purchasePaymentAmount: e.target.value})}/>
-                                <label htmlFor="paymentMethod">Choose Payment Method</label>
-                                <select value={payment.purchasePaymentType} onChange={(e)=>setPayment({...payment,purchasePaymentType: e.target.value})}>
-                                    <option value="cash"defaultChecked>Cash</option>
-                                    <option value="mobile">Mobile Banking</option>
-                                    <option value="credit">Credit</option>
-                                </select>
-                                    {hasPaymentError && (
-                                        <p style={{ color: "#E53935", fontSize: "12px" }}>
-                                            Warning: Payment amount doesn't match total. Set payment method to Credit.
-                                        </p>
-                                    )}
-                                <label htmlFor="supplier">
-                                    Insert supplier
-                                </label>
-                                <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
-                                    <option value="">--Select Supplier--</option>
-                                    {supplier.map(c => (
-                                        <option key={c.supplierId} value={c.supplierId}>{c.supplierName}</option>
-                                    ))}
-                                    <option value="newSupplier">+ New Supplier</option>
-                                </select>
-                                {
-                                    supplierId ==="newSupplier" &&(
-                                        <div className={purchaseStyle.addNew}>
-                                            <label htmlFor="name">Supplier Name</label>
-                                            <input type="text" value={newSupplier.supplierName} onChange={(e)=> setNewSupplier({...newSupplier,supplierName: e.target.value})}/>
-                                            <label htmlFor="name">Phone number</label>
-                                            <input type="number" value={newSupplier.supplierPhoneNumber} onChange={(e)=>setNewSupplier({...newSupplier, supplierPhoneNumber: e.target.value})}/>
-
-                                            <button type="submit"className={styles.addButton} onClick={() => {
-                                                    fetch(`${API_URL}/api/supplier`, {
-                                                        method: "POST",
-                                                        headers: { "Content-Type": "application/json" },
-                                                        body: JSON.stringify(newSupplier)
-                                                    })
-                                                    .then(async res => {
-                                                        const data = await res.json();
-                                                        if (!res.ok) {
-                                                            throw new Error(data.message || 'Failed to add data');
-                                                        }
-                                                        setSupplierId(data.supplier_id);
-                                                        fetch(`${API_URL}/api/supplier`)
-                                                            .then(res => res.json())
-                                                            .then(suppliers => setSupplier(suppliers));
-                                                    })
-                                                    .catch(err => {
-                                                        toast.error(err.message);
-                                                    })
-                                                }}>save Supplier</button>
+            {showAddModel && <div className={styles.overlay}>
+                                    <div className={styles.model}>
+                                        <div className={styles.modelHeder}>
+                                            <h4>Add Purchase</h4>
+                                            <button onClick={closeModal} type="button" disabled={isSubmitting}><FaTimes/></button>
                                         </div>
-                                    )
-                                }
-                                {hasSupplierError &&(
-                                    <p style={{color:"#E53935", fontSize:"12px"}}>
-                                        Warning:Every Purchase must have a Rejecter supplier
-                                    </p>
-                                )}
+                                        <div className={styles.modelForm}>
+                                            <label className={styles.productName} htmlFor="name">Supplier Name: </label>
+                                            <select name="name" id="name" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+                                                <option value="">--Select--</option>
+                                                {supplier.map(s=>(
+                                                    <option key={s.supplierId} value={s.supplierId}>
+                                                        {s.supplierName}
+                                                    </option>
+                                                ))}
+                                            </select>
+            
+                                            <label>Products: </label>
+                                            <select onChange={(e) => {
+                                                        const existing = items.find(i => i.productId === e.target.value);
+                                                        if (existing) return;
+                                                        const selected = product.find(p => p.productId === parseInt(e.target.value));
+                                                        setItems([...items, { 
+                                                            productId: e.target.value, 
+                                                            quantity: "", 
+                                                            purchasePrice: selected ? Number(selected.productPurchasingPrice ?? 0) : "" 
+                                                        }]);
+                                                    }}>
+                                                <option value="">--Select--</option>
+                                                {product.map(p => (
+                                                    <option key={p.productId} value={p.productId}>{p.productName}</option>
+                                                ))}
+                                            </select>
 
-                            <div className={purchaseStyle.bot}>
-                            <button type="button" className={purchaseStyle.addButton} onClick={addItem}>Add Item</button>
-                            <button type="submit" className={purchaseStyle.submit} disabled={ hasPaymentError || hasSupplierError} onClick={()=>{
-                                                            fetch(`${API_URL}/api/purchase`, {
-                                                                method: 'POST',
-                                                                headers: { 'Content-Type': 'application/json' },
-                                                                body: JSON.stringify(purchaseData)
-                                                            })
-                                                            .then(async res => {
-                                                                const data = await res.json();
-                                                                if (!res.ok) {
-                                                                    throw new Error(data.message || 'Failed to add data');
-                                                                }
-                                                                setShowAddModel(false);
-                                                                setItems([{ productId: "", quantity: "", purchasePrice: "" }]);
-                                                                setPayment({ purchasePaymentType: "cash", purchasePaymentAmount: "" });
-                                                                setSupplierId("");
-                                                                fetchSales();
-                                                                toast.success('Purchase added successfully');
-                                                            })
-                                                            .catch(err => {
-                                                                toast.error(err.message);
-                                                            })
-                                                        }}>Save</button>
-                            </div>
-                        </div>
-                    </div> 
-                    )}   
-                </div>
-    
-                <div className={styles.adjust}>
-                    <input type="text" placeholder="Search..." className={styles.search} onChange={(e)=>setSearchTerm(e.target.value)}/>
-                    <select   className={styles.filter}  onChange={(e) => setPaymentFilter(e.target.value)}>
-                        <option value="">All Payment Types</option>
-                        <option value="cash">Cash</option>
-                        <option value="mobile_banking">Mobile Banking</option>
-                        <option value="credit">Credit</option>
-                    </select>
-                </div>    
-                <table className={styles.table}>
-                    <thead className={styles.header}>
-                        <tr>    
-                            <th className={styles.names}>Date</th>
-                            <th className={styles.names}>Time</th>
-                            <th className={styles.names}>Total Amount</th>
-                            <th className={styles.names}>Payment Type</th>
-                            <th className={styles.names}>Supplier Name</th>
-                        </tr>
-                    </thead>
-                    <tbody className={styles.body}>
-                        {sortedPurchase.filter(item => {
-                            const matchesSearch = item.supplierName.toLowerCase().includes(searchTerm.toLowerCase());
-                            const matchesPayment = paymentFilter === "" || item.purchasePaymentType === paymentFilter;
-                            return matchesSearch && matchesPayment;
-                        })
-                        .map(item => (
-                            <tr key={item.purchaseId} onClick={() => {
-                                    fetch(`${API_URL}/api/purchase/${item.purchaseId}`)
-                                        .then(res => res.json())
-                                        .then(data => {
-                                            setSelectedPurchase(data);
-                                        });
-                                }}>
-                                <td className={styles.att}>{item.purchaseDate}</td>
-                                <td className={styles.att}>{item.purchaseTime}</td>
-                                <td className={styles.att}>{item.purchaseTotalAmount}</td>
-                                <td className={styles.att}>{item.purchasePaymentType}</td>
-                                <td className={styles.att}>{item.supplierName}</td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-                {
-                    selectedPurchase && (
-                        <div className={styles.overlay}>
-                            <div className={purchaseStyle.model}>
-                                <button className ={ styles.closeBtn} type="button" onClick={() => setSelectedPurchase(null)}>
-                                <FaTimes/>
-                            </button>
-                                {/* Sale summary */}
-                                <label htmlFor="date"> Date</label>
-                                <input value={selectedPurchase.purchase[0].purchaseDate} disabled/>
-                                <label htmlFor="payment type">Payment Method</label>
-                                <input value={selectedPurchase.payment[0].purchasePaymentType} disabled/>
-                                <label htmlFor="total">Total Amount</label>
-                                <input value={selectedPurchase.purchase[0].purchaseTotalAmount} disabled/>
-
-                                {/* Customer */}
-                                <label htmlFor="name">Customer Name</label>
-                                <input value={supplier.find(c => c.supplierId === selectedPurchase.purchase[0].supplierId)?.supplierName} disabled/>
-
-                                {/* Items */}
-                                <label htmlFor="items">Sale Items</label>
-                                {selectedPurchase.items.map((item, index) => {
-                                    const productName = product.find(p => p.productId === parseInt(item.ProductId))?.productName;
-                                    return(<div key={index}>
-                                        <p>Product Name:{productName}| Qty: {item.quantity} | Price: {item.purchasePrice}</p>
+                                            {items.filter(i => i.productId).map((item, index) => (
+                                                <div key={index} style={{ display: "flex", gap: "10px", marginTop: "8px" }}>
+                                                    <span>{product.find(p => p.productId === parseInt(item.productId))?.productName}</span>
+                                                    <input type="number" placeholder="Qty" value={item.quantity} onChange={(e) => handleItemChange(index, "quantity", e.target.value)} />
+                                                    <input type="number" placeholder="Price" value={item.purchasePrice} onChange={(e) => handleItemChange(index, "purchasePrice", e.target.value)} />
+                                                    <button onClick={() => setItems(items.filter((_, i) => i !== index))} type="button"><FaTrash/></button>
+                                                </div>
+                                            ))}
+                                            <div>
+                                            <button type="button" className={styles.add} onClick={() => setShowNewProduct(!showNewProduct)}>+ New Product</button>
+                                            {showNewProduct && (
+                                                <div className={styles.newProductSection}>
+                                                    <input placeholder="Product Name" value={newProduct.productName} onChange={(e) => setNewProduct({...newProduct, productName: e.target.value})} />
+                                                    <input placeholder="Product Type" value={newProduct.productType} onChange={(e) => setNewProduct({...newProduct, productType: e.target.value})} />
+                                                    <input placeholder="Description" value={newProduct.productDescription} onChange={(e) => setNewProduct({...newProduct, productDescription: e.target.value})} />
+                                                    <input type="number" placeholder="Purchase Price" value={newProduct.productPurchasingPrice} onChange={(e) => setNewProduct({...newProduct, productPurchasingPrice: e.target.value})} />
+                                                    <input type="number" placeholder="Selling Price" value={newProduct.productSellingPrice} onChange={(e) => setNewProduct({...newProduct, productSellingPrice: e.target.value})} />
+                                                    <input type="number" placeholder="Quantity" value={newProduct.productQuantity} onChange={(e) => setNewProduct({...newProduct, productQuantity: e.target.value})} />
+                                                    <button type="button" className={styles.saveNewBtn} onClick={() => {
+                                                        fetch(`${API_URL}/api/product`, {
+                                                            method: "POST",
+                                                            headers: { "Content-Type": "application/json" },
+                                                            body: JSON.stringify(newProduct)
+                                                        })
+                                                        .then(res => res.json())
+                                                        .then(data => {
+                                                            setProduct([...product, { ...newProduct, productId: data.id }]);
+                                                            setNewProduct({ productName: "", color: "", productType: "", productDescription: "", productPurchasingPrice: 0, productSellingPrice: 0, productQuantity: 0 });
+                                                            setShowNewProduct(false);
+                                                            toast.success("Product added");
+                                                        })
+                                                        .catch(() => toast.error("Failed to add product"));
+                                                    }}>Save Product</button>
+                                                </div>
+                                            )}
+                                        </div>
+                                            <label htmlFor="paymentMethod">Payment Method: </label>
+                                            <select id= "paymentMethod" value={payment.purchasePaymentType} onChange={(e) => setPayment({...payment, purchasePaymentType: e.target.value})}>
+                                                <option value="cash">Cash</option>
+                                                <option value="mobile_banking">Mobile Banking</option>
+                                                <option value="credit">Credit</option>
+                                            </select>
+                                            <label htmlFor="payedAmount">Payed Amount:</label>
+                                            <input type="text" id="payedAmount" value={payment.purchasePaymentAmount} onChange={(e) => setPayment({...payment, purchasePaymentAmount: e.target.value})} />
+                                            {payment.purchasePaymentType === "credit" && (
+                                                <div className={purchaseStyle.creditSection}>
+                                                    <p className={purchaseStyle.creditTitle}>Credit Details</p>
+                                                    
+                                                    <label htmlFor="creditAmount">Credit Amount: </label>
+                                                    <input type="text" id="creditAmount" value={totalAmount - payment.purchasePaymentAmount} readOnly onChange={(e) => setCredit({...credit, purchaseCreditAmount: e.target.value})} />
+                                                    
+                                                    <label htmlFor="DueDate">Due Date: </label>
+                                                    <input type="date" id="DueDate" value={credit.purchaseCreditDueDate} onChange={(e) => setCredit({...credit, purchaseCreditDueDate: e.target.value})} />
+                                                </div>
+                                            )}
+                                            {hasPaymentError && (
+                                                <p style={{ color: "red", fontSize: "12px" }}>Payed amount must equal total amount ({totalAmount})</p>
+                                            )}
+                                            {hasCreditError && (
+                                                <p style={{ color: "red", fontSize: "12px" }}>Please select a registered supplier for credit purchases</p>
+                                            )}
+                                            <p className={purchaseStyle.total}>Total: {totalAmount} birr</p>
+                                        </div>
+                                        <button type="button" className={purchaseStyle.submit} disabled={isSubmitting || hasPaymentError || hasCreditError} onClick={handleSubmit}>{isSubmitting ? "Saving..." : "Submit"}</button>
                                     </div>
-                                    )
+                                </div>}
+
+            <table className={styles.table}>
+                <thead className={styles.header}>
+                    <tr>
+                        <th className={styles.names}>ID</th>
+                        <th className={styles.names}>Date</th>
+                        <th className={styles.names}>Amount</th>
+                        <th className={styles.names}>Payment</th>
+                    </tr>
+                </thead>
+                <tbody className={styles.body}>
+                    {[...purchase].sort((a, b) => {
+                                    if (filteredBy === "date") return new Date(b.purchaseDate) - new Date(a.purchaseDate);
+                                    if (filteredBy === "amount") return b.purchaseTotalAmount - a.purchaseTotalAmount;
+                                    if (filteredBy === "id") return a.purchaseId - b.purchaseId;
+                                    return 0;
+                                }).filter(item => {
+                        const matchesSearch = item.purchaseId.toString().includes(searchTerm) || item.purchaseDate.includes(searchTerm);
+                        const matchesPayment = paymentFilter === "" || item.purchasePaymentType === paymentFilter;
+                        return matchesSearch && matchesPayment;
+                    }).map(item=>(
+                        <tr key={item.purchaseId} onClick={() => {
+                            setSelectedPurchase(null);
+                            fetch(`${API_URL}/api/purchase/${item.purchaseId}`)
+                                .then(res => res.json())
+                                .then(data => setSelectedPurchase(data))
+                                .catch(() => toast.error("Failed to load purchase details"));
+                        }} style={{ cursor: "pointer" }}>
+                            <td className={styles.att}>{item.purchaseId}</td>
+                            <td className={styles.att}>{item.purchaseDate}</td>
+                            <td className={styles.att}>{item.purchaseTotalAmount}</td>
+                            <td className={styles.att}>{item.purchasePaymentType}</td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+            {selectedPurchase && (
+                <div className={styles.overlay}>
+                    <div className={styles.model}>
+                        <button onClick={() => setSelectedPurchase(null)} className={styles.closeBtn}><FaTimes/></button>
+                        <h3>Purchase Details</h3>
+                        <div className={styles.modelForm}>
+                            <label>Purchase Date: </label>
+                            <input value={selectedPurchase.purchase[0].purchaseDate} disabled/>
+                            <label>Payment Method: </label>
+                            <input value={selectedPurchase.payment[0].purchasePaymentType} disabled/>
+                            <label>Amount Paid: </label>
+                            <input value={selectedPurchase.purchase[0].purchaseTotalAmount} disabled/>
+                            <label>Quantity: </label>
+                            <input value={selectedPurchase.items.reduce((sum, item) => sum + item.quantity, 0)} disabled/>
+                            <label>Supplier Name: </label>
+                            <input value={supplier.find(s => s.supplierId === selectedPurchase.purchase[0].supplierId)?.supplierName || "Unknown"} disabled/>
+                            <label>Purchase Time: </label>
+                            <input value={selectedPurchase.purchase[0].purchaseTime} disabled/>
+                            <h4 className={purchaseStyle.sectionTitle}>Products</h4>
+                            <div className={purchaseStyle.productList}>
+                                {selectedPurchase.items.map((item, index) => {
+                                    const prod = product.find(p => p.productId === item.ProductId);
+                                    return (
+                                        <div key={index} className={purchaseStyle.productCard}>
+                                            <p className={purchaseStyle.productName}>{prod?.productName || "Unknown"}</p>
+                                            <div className={purchaseStyle.productDetails}>
+                                                <span>Qty: {item.quantity}</span>
+                                                <span>Price: {item.purchasePrice} birr</span>
+                                                <span>Subtotal: {item.quantity * item.purchasePrice} birr</span>
+                                            </div>
+                                        </div>
+                                    );
                                 })}
                             </div>
                         </div>
-                    )
-                }
-            </div>
-        )
+                    </div>
+                </div>
+            )}
+        </div>
+    )
 }
 
 export default Purchase
