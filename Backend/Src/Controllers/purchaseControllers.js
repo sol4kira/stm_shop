@@ -6,6 +6,16 @@ function toMoney(value) {
     return Math.round(num * 100) / 100;
 }
 
+function buildDateRange(from, to, endExclusive) {
+    if (endExclusive) {
+        return { clause: 'purchaseDate >= ? AND purchaseDate < ?', params: [from, endExclusive] };
+    }
+    return { clause: 'purchaseDate >= ? AND purchaseDate < DATE_ADD(?, INTERVAL 1 DAY)', params: [from, to] };
+}
+
+// Exports request the full range in one call; cap high enough to include every row.
+const REPORT_EXPORT_MAX_ROWS = 10000;
+
 //Create purchase record
 const createPurchase = async (req,res)=>{
     const {items,payment,supplierId,credit, requestId} = req.body || {};
@@ -182,14 +192,15 @@ const getDashboardPurchaseTotal = async (req, res) => {
 };
 // purchase report summary
 const getPurchaseSummary = async (req, res) => {
-    const { from, to } = req.query;
+    const { from, to, endExclusive } = req.query;
     try {
+        const range = buildDateRange(from, to, endExclusive);
         const [result] = await db.query(
             `SELECT COALESCE(SUM(purchaseTotalAmount), 0) AS totalAmount,
                     COUNT(*) AS totalCount
              FROM purchase
-             WHERE DATE(purchaseDate) BETWEEN ? AND ?`,
-            [from, to]
+             WHERE ${range.clause}`,
+            range.params
         );
         res.status(200).json(result[0]);
     } catch (error) {
@@ -199,31 +210,34 @@ const getPurchaseSummary = async (req, res) => {
 
 //purchase report detail
 const getPurchaseDetails = async (req, res) => {
-    const { from, to, page = 1, limit = 10 } = req.query;
-    const offset = (page - 1) * limit;
+    const { from, to, endExclusive, page = 1, limit = 10 } = req.query;
+    const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), REPORT_EXPORT_MAX_ROWS);
+    const safePage = Math.max(Number(page) || 1, 1);
+    const offset = (safePage - 1) * safeLimit;
     try {
+        const range = buildDateRange(from, to, endExclusive);
         const [rows] = await db.query(
             `SELECT p.purchaseId, p.purchaseTotalAmount, p.purchaseDate, pp.purchasePaymentType, s.supplierName
              FROM purchase p
              LEFT JOIN purchase_payment pp on p.purchaseId = pp.purchaseId
              LEFT JOIN supplier s on s.supplierId = p.supplierId
-             WHERE DATE(purchaseDate) BETWEEN ? AND ?
+             WHERE ${range.clause}
              ORDER BY purchaseDate DESC
              LIMIT ? OFFSET ?
              `,
-            [from, to, Number(limit), Number(offset)]
+            [...range.params, safeLimit, offset]
         );
         const [countResult] = await db.query(
             `SELECT COUNT(*) AS totalRows
              FROM purchase p
-             WHERE DATE(p.purchaseDate) BETWEEN ? AND ?`,
-            [from, to]
+             WHERE ${range.clause}`,
+            range.params
         );
         res.status(200).json({
             rows,
             totalRows: countResult[0].totalRows,
-            totalPages: Math.ceil(countResult[0].totalRows / limit),
-            currentPage: Number(page)
+            totalPages: Math.ceil(countResult[0].totalRows / safeLimit),
+            currentPage: safePage
         });
     } catch (error) {
         res.status(500).json({ message: 'Server error', error: error.message });

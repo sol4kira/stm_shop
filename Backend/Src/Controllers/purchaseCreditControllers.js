@@ -206,12 +206,11 @@ const createPurchaseCreditPayment = async (req, res) => {
 const getDashboardSupplierCredit = async (req, res) => {
     try {
         const [credit] = await db.query(
-            `SELECT s.supplierName,pc.purchaseCreditAmount,pc.purchaseCreditDueDate,pc.purchaseId
+            `SELECT pc.purchaseCreditId, s.supplierName,pc.purchaseCreditAmount,pc.purchaseCreditDueDate,pc.purchaseId
             FROM purchase_credit pc
             JOIN supplier s ON pc.supplierId = s.supplierId
             WHERE pc.purchaseCreditAmount > 0
-            ORDER BY pc.purchaseCreditDueDate ASC
-            LIMIT 5`
+            ORDER BY pc.purchaseCreditDueDate ASC`
         );
         res.status(200).json(credit);
     } catch (error) {

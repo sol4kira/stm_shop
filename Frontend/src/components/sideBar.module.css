@@ -1,56 +1,509 @@
-*{
-    margin:0;
-    padding:0;
-    box-sizing: border-box;
-}
-.container{
-    width: 256px;
-    height:100vh;
-    background-color: #000000;
-    font-family: 'Roboto', sans-serif;
-    font-size: 16px;
-    font-weight: normal;
-    display: flex;
-    flex-direction: column;
-    position: fixed;
-    top: 0;
-    left: 0;
+.container,
+.container *,
+.flyout,
+.flyout *,
+.tooltip {
+  box-sizing: border-box;
 }
 
-.title{
-    color: #F5A623;
-    padding-bottom: 15px;
-    padding-top: 10px;
+/* Sidebar tokens. Portaled tooltip/flyout surfaces redeclare the same tokens
+   because CSS custom properties do not cross the portal boundary. */
+
+.container,
+.tooltip,
+.flyout {
+  --sb-bg: #0e0e0f;
+  --sb-raised: #18181b;
+  --sb-flyout: #141416;
+  --sb-flyout-hover: #1f1f23;
+  --sb-border: #1d1d20;
+  --sb-border-soft: #1b1b1e;
+  --sb-border-strong: #27272a;
+  --sb-text: #f4f4f5;
+  --sb-text-strong: #ffffff;
+  --sb-muted: #a1a1aa;
+  --sb-subtle: #8b8b93;
+  --sb-accent: #f5a623;
+  --sb-accent-soft: rgba(245, 166, 35, 0.13);
+  --sb-accent-soft-hover: rgba(245, 166, 35, 0.18);
+  --sb-focus: rgba(245, 166, 35, 0.75);
+  --sb-radius-sm: 8px;
+  --sb-radius-md: 10px;
+  --sb-radius-lg: 12px;
 }
 
-.link{
-    color:#fff;
-    text-decoration: none;
-    padding-bottom: 10px;
-    padding-left: 20px;
-    display: block;
-    width: 90%;
-    padding: 10px 20px;
-}
-.active{  
-    background-color: #F5A623;
-    border-radius: 15px;
-}
-.lines{
-    color:#2A2A2A;
+/* ---------- Shell ---------- */
+
+.container {
+  width: var(--sidebar-expanded-width, 248px);
+  height: 100vh;
+  height: 100dvh;
+  background-color: var(--sb-bg);
+  font-family: "Roboto", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 14px;
+  color: var(--sb-text);
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  top: 0;
+  left: 0;
+  padding: 16px 12px 12px;
+  gap: 12px;
+  border-right: 1px solid var(--sb-border);
+  transition: width var(--sidebar-duration, 180ms) var(--sidebar-ease, cubic-bezier(0.2, 0, 0, 1));
+  overflow: hidden;
+  z-index: 20;
 }
 
-.dropDown{
-    padding-left: 15px;
-    border: none;
-    text-decoration: none;
-    padding-bottom: 10px;
-    padding-left: 20px;
-    display: block;
-    width: 90%;
-    padding: 10px 20px;
-    border-radius: 15px;
-    font-size:16px ;
-    background-color: #000000;
-    color:#fff;
+.collapsed {
+  width: var(--sidebar-collapsed-width, 72px);
+}
+
+/* ---------- Brand ---------- */
+
+.brandRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--sb-border-soft);
+}
+
+.brandLink {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 2px 6px;
+  border-radius: var(--sb-radius-md);
+  text-decoration: none;
+  color: inherit;
+}
+
+.brandLink:hover {
+  text-decoration: none;
+}
+
+.brandLink:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -2px;
+}
+
+.brandMark {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  border-radius: 9px;
+  background: var(--sb-accent);
+  color: #111111;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+
+.title {
+  color: var(--sb-text);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.mobileClose {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 1px solid var(--sb-border-strong);
+  border-radius: var(--sb-radius-md);
+  background: transparent;
+  color: var(--sb-muted);
+  cursor: pointer;
+}
+
+.mobileClose:hover {
+  background-color: var(--sb-raised);
+  color: var(--sb-text);
+}
+
+.mobileClose:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -2px;
+}
+
+/* ---------- Navigation groups ---------- */
+
+.nav {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--sb-border-strong) transparent;
+}
+
+.nav::-webkit-scrollbar {
+  width: 4px;
+}
+
+.nav::-webkit-scrollbar-thumb {
+  background: var(--sb-border-strong);
+  border-radius: 999px;
+}
+
+.nav::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.navGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.navGroup + .navGroup {
+  padding-top: 10px;
+  border-top: 1px solid var(--sb-border-soft);
+}
+
+.groupLabel {
+  padding: 0 12px 4px;
+  color: var(--sb-subtle);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* ---------- Links ---------- */
+
+.linkWrap {
+  display: block;
+  width: 100%;
+}
+
+.link {
+  position: relative;
+  color: var(--sb-muted);
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--sb-radius-md);
+  border: none;
+  background: transparent;
+  transition: background-color 140ms ease, color 140ms ease;
+  text-align: left;
+  font: inherit;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.link:hover {
+  background-color: var(--sb-raised);
+  color: var(--sb-text);
+  text-decoration: none;
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -2px;
+}
+
+.active {
+  background-color: var(--sb-accent-soft);
+  color: var(--sb-accent);
+  font-weight: 600;
+}
+
+.active:hover {
+  background-color: var(--sb-accent-soft-hover);
+  color: var(--sb-accent);
+}
+
+/* Expanded parent: neutral text with an accent chevron so only the active
+   child carries the filled accent pill. Collapsed parent: filled accent tile. */
+
+.activeParent {
+  color: var(--sb-text);
+  font-weight: 600;
+}
+
+.activeParent:hover {
+  background-color: var(--sb-raised);
+  color: var(--sb-text);
+}
+
+.collapsed .activeParent,
+.collapsed .link.activeParent:hover {
+  background-color: var(--sb-accent-soft);
+  color: var(--sb-accent);
+  font-weight: 600;
+}
+
+.collapsed .activeParent:hover {
+  background-color: var(--sb-accent-soft-hover);
+  color: var(--sb-accent);
+}
+
+.icon {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+  flex-shrink: 0;
+}
+
+.label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- Credentials accordion submenu ---------- */
+
+.dropDown {
+  justify-content: flex-start;
+}
+
+.chevron {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--sb-subtle);
+  transition: transform 160ms ease, color 140ms ease;
+}
+
+.link:hover .chevron {
+  color: var(--sb-text);
+}
+
+.activeParent .chevron,
+.activeParent:hover .chevron,
+.activeParent:focus-visible .chevron {
+  color: var(--sb-accent);
+}
+
+.chevronOpen {
+  transform: rotate(180deg);
+}
+
+.subMenu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 4px 23px;
+  padding-left: 10px;
+  border-left: 1px solid var(--sb-border-strong);
+}
+
+.subLink {
+  min-height: 44px;
+  padding: 0 10px;
+  font-size: 13.5px;
+}
+
+/* Small corner caret on the collapsed Credits tile: signals that this rail
+   icon opens a submenu instead of navigating directly. */
+
+.menuCue {
+  display: none;
+}
+
+.collapsed .menuCue {
+  display: inline-flex;
+  position: absolute;
+  right: 1px;
+  bottom: 4px;
+  color: var(--sb-subtle);
+  pointer-events: none;
+  transition: transform 140ms ease, color 140ms ease;
+}
+
+.collapsed .activeParent .menuCue {
+  color: var(--sb-accent);
+}
+
+.dropDown[data-expanded] .menuCue {
+  transform: rotate(180deg);
+  color: var(--sb-accent);
+}
+
+/* ---------- Collapsed alignment (zero horizontal icon jump) ---------- */
+
+.collapsed .title,
+.collapsed .label,
+.collapsed .chevron,
+.collapsed .groupLabel {
+  display: none;
+}
+
+.collapsed .brandLink {
+  gap: 0;
+}
+
+.collapsed .link {
+  gap: 0;
+}
+
+/* ---------- Footer ---------- */
+
+.footer {
+  padding-top: 8px;
+  border-top: 1px solid var(--sb-border-soft);
+}
+
+.collapseBtn {
+  color: var(--sb-subtle);
+}
+
+.collapseBtn:hover {
+  color: var(--sb-text);
+}
+
+/* ---------- Portal tooltip & Credits menu ---------- */
+
+.tooltip {
+  background-color: var(--sb-raised);
+  color: var(--sb-text);
+  border: 1px solid var(--sb-border-strong);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 6px 10px;
+  border-radius: var(--sb-radius-sm);
+}
+
+.flyout {
+  /* Mantine sets top/left/z-index inline, but `unstyled` drops its dropdown
+     class that supplies position. Without this the menu renders in static
+     flow at the end of <body> instead of anchoring to the Credits tile. */
+  position: absolute;
+  background-color: var(--sb-flyout);
+  border: 1px solid var(--sb-border-strong);
+  border-radius: var(--sb-radius-lg);
+  padding: 6px;
+  min-width: 196px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+
+.flyoutHeader {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--sb-muted);
+}
+
+.flyoutList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.flyoutLink {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--sb-radius-sm);
+  background-color: transparent;
+  text-align: left;
+  text-decoration: none;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--sb-muted);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.flyoutLink [data-position="left"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.flyoutLink:hover {
+  background-color: var(--sb-flyout-hover);
+  color: var(--sb-text-strong);
+  text-decoration: none;
+}
+
+.flyoutLink:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -2px;
+}
+
+.flyoutLinkActive,
+.flyoutLinkActive:hover {
+  background-color: var(--sb-accent-soft);
+  color: var(--sb-accent);
+  font-weight: 600;
+}
+
+/* ---------- Narrow screens: off-canvas drawer ---------- */
+
+@media (max-width: 900px) {
+  .container {
+    width: min(280px, calc(100vw - 48px));
+    z-index: 30;
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform var(--sidebar-duration, 180ms) var(--sidebar-ease, cubic-bezier(0.2, 0, 0, 1)), visibility 0s linear var(--sidebar-duration, 180ms);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+  }
+
+  .container.mobileOpen {
+    transform: translateX(0);
+    visibility: visible;
+    transition: transform var(--sidebar-duration, 180ms) var(--sidebar-ease, cubic-bezier(0.2, 0, 0, 1)), visibility 0s linear 0s;
+  }
+
+  .brandLink {
+    flex: 1;
+    width: auto;
+  }
+
+  .mobileClose {
+    display: inline-flex;
+  }
+
+  .footer {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .container,
+  .link,
+  .chevron,
+  .menuCue,
+  .flyoutLink {
+    transition: none;
+  }
 }

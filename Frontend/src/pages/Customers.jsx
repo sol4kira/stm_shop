@@ -1,4 +1,4 @@
-import { useState,useEffect } from "react"
+﻿import { useState } from "react"
 import styles from "./product.module.css"
 import { FaTimes } from "react-icons/fa";
 import { API_URL } from "../../client";
@@ -17,91 +17,99 @@ function Customers(){
     customerName:"",
     customerPhoneNumber:""
    })
+   const [loading, setLoading] = useState(false);
+   const [loaded, setLoaded] = useState(false);
+   const [isSaving, setIsSaving] = useState(false);
+   const [isEditing, setIsEditing] = useState(false);
 
-    const fetchCustomer = () => {
-                                    fetch(`${API_URL}/api/customer`)
-                                    .then(response => response.json())
-                                    .then(data => setCustomer(data));
-                                };
-
-    useEffect(() => {
-        fetchCustomer();
-        }, []);
+    const fetchCustomer = async () => {
+        setLoading(true);
+        try {
+            const response = await fetch(`${API_URL}/api/customer`);
+            const data = await response.json();
+            setCustomer(Array.isArray(data) ? data : []);
+            setLoaded(true);
+        } catch {
+            toast.error("Failed to load customers");
+        } finally {
+            setLoading(false);
+        }
+    };
 
     const sortedCustomer = [...customer].sort((a, b) => {
         if (filteredBy === "name") {
-          return a.customerName.localeCompare(b.customerName);
+          return (a.customerName || "").localeCompare(b.customerName || "");
         } else if (filteredBy === "phone-number") {
-          return a.customerPhoneNumber - b.customerPhoneNumber;
+          return String(a.customerPhoneNumber || "").localeCompare(String(b.customerPhoneNumber || ""));
         }
     return 0;
     });
-   
+
     return(
         <div>
             <div className={styles.top}>
-                <h1 className={styles.title}>Customer</h1>
-                <button type="button" className={styles.addButton} onClick={()=>{setShowAddModel(true)}}>+  ADD Customer</button>
+                <div>
+                    <h1 className={styles.title}>Customers</h1>
+                </div>
+                <div className={styles.topActions}>
+                    <button type="button" className={styles.secondaryButton} onClick={fetchCustomer} disabled={loading}>{loading ? "Loading..." : "Refresh"}</button>
+                    <button type="button" className={styles.addButton} onClick={()=>{setShowAddModel(true)}}>Add customer</button>
+                </div>
                     {showAddModel && (
                     <div className={styles.overlay}>
                         <div className={styles.model}>
                             <button type="button" onClick={() => {
+                                if (isSaving) return;
                                 setShowAddModel(false);
-                                setNewCustomer({
-                                    customerId:"",
-                                    customerName: "",
-                                    customerPhoneNumber: ""
-                                });
-                            }} className={styles.closeBtn}>
+                                setNewCustomer({ customerId:"", customerName: "", customerPhoneNumber: "" });
+                            }} className={styles.closeBtn} disabled={isSaving}>
                                 <FaTimes/>
                             </button>
-                            <label htmlFor="Name">Customer ID</label>
-                            <input value={newCustomer.customerId} onChange={(e) => setNewCustomer({...newCustomer, customerId: e.target.value})} />
+                            <label htmlFor="customerId">Customer ID</label>
+                            <input id="customerId" value={newCustomer.customerId} onChange={(e) => setNewCustomer({...newCustomer, customerId: e.target.value})} />
 
                             <label htmlFor="Name">Customer Name</label>
-                            <input value={newCustomer.customerName} onChange={(e) => setNewCustomer({...newCustomer, customerName: e.target.value})} />
+                            <input id="Name" value={newCustomer.customerName} onChange={(e) => setNewCustomer({...newCustomer, customerName: e.target.value})} />
 
                             <label htmlFor="phone_number">Phone Number</label>
-                            <input value={newCustomer.customerPhoneNumber} onChange={(e) => setNewCustomer({...newCustomer, customerPhoneNumber: e.target.value})}/>
+                            <input id="phone_number" value={newCustomer.customerPhoneNumber} onChange={(e) => setNewCustomer({...newCustomer, customerPhoneNumber: e.target.value})}/>
 
-                            
-                            <button type="submit" className={styles.submit} onClick={()=>{
-                                fetch(`${API_URL}/api/customer`,{
-                                        method: 'POST',
-                                        headers: { 'Content-Type': 'application/json' },
-                                        body: JSON.stringify(newCustomer)
-                                })
-                                .then(async res => {
-                                    const data = await res.json();
+                            <button type="submit" className={styles.submit} disabled={isSaving} onClick={async ()=>{
+                                if (isSaving) return;
+                                setIsSaving(true);
+                                try {
+                                    const res = await fetch(`${API_URL}/api/customer`,{
+                                            method: 'POST',
+                                            headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify(newCustomer)
+                                    });
+                                    const data = await res.json().catch(() => ({}));
                                     if (!res.ok) {
                                         throw new Error(data.message || "Failed to add data");
                                     }
                                     setShowAddModel(false)
-                                    setNewCustomer({
-                                    customerId:"",
-                                    customerName: "",
-                                    customerPhoneNumber: ""
-                                });
-                                fetchCustomer();
-                                toast.success("Customer added successfully")
-                                })
-                                .catch(err => {
+                                    setNewCustomer({ customerId:"", customerName: "", customerPhoneNumber: "" });
+                                    await fetchCustomer();
+                                    toast.success("Customer added successfully")
+                                } catch (err) {
                                     toast.error(err.message);
-                                })
-                            }}>ADD</button>
+                                } finally {
+                                    setIsSaving(false);
+                                }
+                            }}>{isSaving ? "Saving..." : "Save"}</button>
                         </div>
-                    </div> 
-                    )}   
+                    </div>
+                    )}
             </div>
 
             <div className={styles.adjust}>
                 <input type="text" placeholder="Search..." className={styles.search} onChange={(e)=>setSearchTerm(e.target.value)}/>
                 <select className={styles.filter} onChange={(e)=>setFilteredBy(e.target.value)}>
-                    <option value="">--Select--</option>
-                    <option value="phone_number">Phone Number</option>
+                    <option value="">Sort by</option>
+                    <option value="phone-number">Phone Number</option>
                     <option value="name">Name</option>
                 </select>
-            </div>    
+            </div>
             <table className={styles.table}>
                 <thead className={styles.header}>
                     <tr>
@@ -110,56 +118,61 @@ function Customers(){
                     </tr>
                 </thead>
                 <tbody className={styles.body}>
-                    {sortedCustomer.filter(item => item.customerName.toLowerCase().includes(searchTerm.toLowerCase()))
+                    {sortedCustomer.filter(item => (item.customerName || "").toLowerCase().includes(searchTerm.toLowerCase()))
                     .map(item=>(
-                    <tr key={item.customerId} onClick={() => { setSelectedCustomer(item);setEditData(item);}}>
+                    <tr key={item.customerId} onClick={() => { setSelectedCustomer(item);setEditData(item); setDeleteError("");}}>
                     <td className={styles.att}>{item.customerName}</td>
                     <td className={styles.att}>{item.customerPhoneNumber}</td>
                     </tr>
                     ))}
                 </tbody>
             </table>
+            {!loading && loaded && customer.length === 0 && <p className={styles.emptyState}>No customers found.</p>}
+            {!loaded && !loading && <p className={styles.emptyState}>Click Refresh to load customers.</p>}
             {
-                selectedCustomer && (
+                selectedCustomer && editData && (
                     <div className={styles.overlay}>
                         <div className={styles.model}>
-                            <button type="close" onClick={() => setSelectedCustomer(null)}  className={styles.closeBtn}>
+                            <button type="button" onClick={() => { if (isEditing) return; setSelectedCustomer(null); }}  className={styles.closeBtn} disabled={isEditing}>
                                 <FaTimes/>
                             </button>
-                            <label htmlFor="Name">Customer ID</label>
-                            <input value={editData.customerId} disabled />
+                            <label htmlFor="editCustomerId">Customer ID</label>
+                            <input id="editCustomerId" value={editData.customerId} disabled />
 
-                            <label htmlFor="Name">Customer Name</label>
-                            <input value={editData.customerName} onChange={(e) => setEditData({...editData, customerName: e.target.value})} />
+                            <label htmlFor="editName">Customer Name</label>
+                            <input id="editName" value={editData.customerName || ""} onChange={(e) => setEditData({...editData, customerName: e.target.value})} />
 
-                            <label htmlFor="phone_number">Phone Number</label>
-                            <input value={editData.customerPhoneNumber} onChange={(e) => setEditData({...editData, customerPhoneNumber: e.target.value})} />
+                            <label htmlFor="editPhone">Phone Number</label>
+                            <input id="editPhone" value={editData.customerPhoneNumber || ""} onChange={(e) => setEditData({...editData, customerPhoneNumber: e.target.value})} />
 
                             {deleteError && <p style={{ color: "#E53935", fontSize: "14px" }}>{deleteError}</p>}
 
                             <div className={styles.modelButton}>
-                                <button type="submit"className={styles.submit} 
-                                        onClick={() => {
-                                        fetch(`${API_URL}/api/customer/${editData.customerId}`, {
-                                            method: 'PUT',
-                                            headers: { 'Content-Type': 'application/json' },
-                                            body: JSON.stringify(editData)
-                                        })
-                                        .then(async res => {
-                                            const data = await res.json();
+                                <button type="submit" className={styles.submit} disabled={isEditing}
+                                        onClick={async () => {
+                                        if (isEditing) return;
+                                        setIsEditing(true);
+                                        try {
+                                            const res = await fetch(`${API_URL}/api/customer/${editData.customerId}`, {
+                                                method: 'PUT',
+                                                headers: { 'Content-Type': 'application/json' },
+                                                body: JSON.stringify(editData)
+                                            });
+                                            const data = await res.json().catch(() => ({}));
                                             if (!res.ok) {
                                                 throw new Error(data.message || "Failed to edit customer data");
                                             }
                                             setSelectedCustomer(null)
-                                            fetchCustomer();
+                                            await fetchCustomer();
                                             toast.success("Customer edited successfully")
-                                        })
-                                        .catch(err => {
+                                        } catch (err) {
                                             toast.error(err.message);
-                                        })
+                                        } finally {
+                                            setIsEditing(false);
+                                        }
                                         }}>
-                                        Edit</button>
-                                <button type="submit" className={styles.delete}
+                                        {isEditing ? "Saving..." : "Edit"}</button>
+                                <button type="button" className={styles.delete}
                                 onClick={()=>{
                                     setDeleteError("This customer cannot be deleted because they have associated sales records.")
                                 }}

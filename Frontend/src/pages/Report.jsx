@@ -1,442 +1,881 @@
-import { useState,useEffect } from "react"
+﻿import { useMemo, useRef, useState } from "react";
 import report from "./report.module.css";
 import {
   ShoppingBag,
-  UserRoundPlus,
-  CreditCard,
-  UserRoundArrowLeft
+  ShoppingCart,
+  TrendingUp,
+  Wallet,
+  ChevronDown,
+  RefreshCw,
 } from "lucide-react";
-import { DatePickerInput } from '@mantine/dates';
-import dayjs from 'dayjs';
-import '@mantine/core/styles.css';
-import '@mantine/dates/styles.css';
-import {FaTimes} from "react-icons/fa"
+import { DatePickerInput } from "@mantine/dates";
+import dayjs from "dayjs";
+import "@mantine/core/styles.css";
+import "@mantine/dates/styles.css";
+import { FaTimes } from "react-icons/fa";
 import * as XLSX from "xlsx";
 import { API_URL } from "../../client";
+import { getCompletedEthiopianYears } from "../utils/ethiopianYears";
+import { getReportDateRange } from "../utils/reportDates";
+import { formatMoney } from "../utils/money";
+import toast from "react-hot-toast";
 
-const getDateRange = (filterType) =>{
-        const today = new Date()
-        const todayStr = today.toISOString().split("T")[0];
+const PRESET_FILTERS = [
+  { key: "today", label: "Today" },
+  { key: "thisWeek", label: "This week" },
+  { key: "thisMonth", label: "This month" },
+];
 
-        let from, to
-         
-        switch (filterType){
-            case "today":
-                from = todayStr;
-                to=todayStr;
-                break;
-            case "thisWeek":{
-                const dayOfWeek = today.getDay();
-                const monday = new Date(today);
-                monday.setDate(today.getDate() - (dayOfWeek ===0 ? 6 : dayOfWeek-1));
-                from = monday.toISOString().split("T")[0];
-                to = todayStr;
-                break;}
-            case "thisMonth":{
-                const firstOfMonth = new Date(today.getFullYear(),today.getMonth(),1)
-                from = firstOfMonth.toISOString().split("T")[0];
-                to = todayStr;
-                break;}
-            case "thisYear":{
-                const firstOfYear = new Date(today.getFullYear(),0,1);
-                from = firstOfYear.toISOString().split("T")[0]
-                to = todayStr;
-                break;}
+const datePopoverProps = { position: "bottom-start", withinPortal: true };
 
-                default:
-                    from = todayStr
-                    to = todayStr
-        }
-        return{ from,to};
-    }
-    const formatFilterLabel = (filter) => {
-    if (filter === "today") return "Today";
-    const withSpaces = filter.replace(/([A-Z])/g, ' $1');
-    return withSpaces.charAt(0).toUpperCase() + withSpaces.slice(1);
-};
-
-function Report(){
-    const [purchaseSummary,setPurchaseSummary] = useState({
-        from:"",
-        to:""
-    });
-    const [salesSummary,setSalesSummary] = useState({
-        from:"",
-        to:""
-    });
-    const [fromDate,setFromDate]= useState(null);
-    const [toDate,setToDate]= useState(null);
-    const [activeTo,setActiveTo]= useState(null);
-    const [activeFrom,setActiveFrom]= useState(null);
-
-    //compare date
-    const [date1, setDate1] = useState(null);
-    const [date2, setDate2] = useState(null);
-    const [showCustomInput,setShowCustomInput]=useState(false);
-    const [customerCredit,setCustomerCredit] = useState({});
-    const [day1Result, setDay1Result] = useState({});
-    const [day2Result, setDay2Result] = useState({});
-    const [activeFilter, setActiveFilter] = useState("today");
-    const [activeModal, setActiveModal] = useState(null);
-    const [pageNumber,setPageNumber] = useState(1)
-    const [modalData,setModalData] = useState({})
-
-    const noModelData = !modalData.rows || modalData.rows.length === 0;
-
-
-    const fetchPurchaseSummary = (from,to) =>{
-        fetch(`${API_URL}/api/purchase/report-summary?from=${from}&to=${to}`)
-            .then(response => response.json())
-            .then(data => setPurchaseSummary(data));
-    }
-    const fetchSalesSummary = (from,to) =>{
-        fetch(`${API_URL}/api/sales/report-summary?from=${from}&to=${to}`)
-            .then(response => response.json())
-            .then(data => setSalesSummary(data));
-    }
-    const fetchCustomerCreditSummery = ()=>{
-        fetch(`${API_URL}/api/sale-credit/report-summary-total`)
-        .then(response=>response.json())
-        .then(data=>setCustomerCredit(data))
-    }
-    const fetchDay1Sales = (date) => {
-    fetch(`${API_URL}/api/sales/report-summary?from=${date}&to=${date}`)
-        .then(response => response.json())
-        .then(data => setDay1Result(data));
-    }
-    const fetchDay2Sales = (date) => {
-        fetch(`${API_URL}/api/sales/report-summary?from=${date}&to=${date}`)
-            .then(response => response.json())
-            .then(data => setDay2Result(data));
-    }
-    const fetchModalDetails= (url)=>{
-        fetch(url)
-            .then(response=>response.json())
-            .then(data=>setModalData(data));
-    }
-    useEffect(()=>{
-        const {from,to} = getDateRange("today");
-        fetchPurchaseSummary(from,to);
-        fetchSalesSummary(from,to);
-        fetchCustomerCreditSummery();
-    },[])
-    const totalSale = Number(salesSummary.totalAmount||0)
-    const totalPurchase = Number(purchaseSummary.totalAmount||0)
-    const netProfit= (totalSale - totalPurchase).toFixed(2)
-    const exportToExcel = (type) => {
-    let url;
-    if (type === "sales") {
-        url = `${API_URL}/api/sales/report-details?from=${activeFrom}&to=${activeTo}&page=1&limit=10000`;
-    } else {
-        url = `${API_URL}/api/purchase/report-details?from=${activeFrom}&to=${activeTo}&page=1&limit=10000`;
-    }
-
-    fetch(url)
-        .then(response => response.json())
-        .then(data => {
-            const worksheet = XLSX.utils.json_to_sheet(data.rows);
-            const workbook = XLSX.utils.book_new();
-            XLSX.utils.book_append_sheet(workbook, worksheet, type === "sales" ? "Sales" : "Purchases");
-            XLSX.writeFile(workbook, `${type}-report-${activeFrom}-to-${activeTo}.xlsx`);
-        });
-};
-
-    return(
-        <div className={report.container}>
-            <div><h1>Report</h1></div>
-            <div className ={report.filterRow}>
-                <button type="button" onClick={()=>{
-                    setActiveFilter("today");
-                    const {from,to} = getDateRange("today")
-                    setActiveFrom(from);
-                    setActiveTo(to);
-                    fetchPurchaseSummary(from, to);
-                    fetchSalesSummary(from, to);
-                }} className={`${report.filterButton} ${activeFilter === "today" ? report.filterButtonActive : ""}`}>Today</button>
-                <button type="button"onClick={()=>{
-                    setActiveFilter("thisWeek");
-                    const {from,to} = getDateRange("thisWeek")
-                    setActiveFrom(from);
-                    setActiveTo(to);
-                    fetchPurchaseSummary(from, to);
-                    fetchSalesSummary(from, to);
-                }}className={`${report.filterButton} ${activeFilter === "thisWeek" ? report.filterButtonActive : ""}`}>This Week</button>
-                <button type="button" onClick={()=>{
-                    setActiveFilter("thisMonth");
-                    const {from,to} = getDateRange("thisMonth")
-                    setActiveFrom(from);
-                    setActiveTo(to);
-                    fetchPurchaseSummary(from, to);
-                    fetchSalesSummary(from, to);
-                }}className={`${report.filterButton} ${activeFilter === "thisMonth" ? report.filterButtonActive : ""}`}>This Month</button>
-                <button type="button"onClick={()=>{
-                    setActiveFilter("thisYear");
-                    const {from,to} = getDateRange("thisYear")
-                    setActiveFrom(from);
-                    setActiveTo(to);
-                    fetchPurchaseSummary(from, to);
-                    fetchSalesSummary(from, to);
-                }} className={`${report.filterButton} ${activeFilter === "thisYear" ? report.filterButtonActive : ""}`}>This Year</button>
-
-                <div>
-                    <button
-                        onClick={() => {
-                            setActiveFilter("custom");
-                            setShowCustomInput(prev => !prev);
-                        }}className={`${report.filterButton} ${activeFilter === "custom" ? report.filterButtonActive : ""}`}
-                    >
-                        Custom Date
-                    </button>
-                    {showCustomInput && (
-                        <div className={report.expandSection}>
-                            <DatePickerInput
-                                value={fromDate}
-                                onChange={setFromDate}
-                                placeholder="From date"
-                                className={report.dateInput}
-                            />
-                            <DatePickerInput
-                                value={toDate}
-                                onChange={setToDate}
-                                placeholder="To date"
-                                className={report.dateInput}
-                            />
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    if (!fromDate || !toDate) return;
-                                    const formattedFromDate = dayjs(fromDate).format("YYYY-MM-DD");
-                                    const formattedToDate = dayjs(toDate).format("YYYY-MM-DD");
-                                    setActiveFrom(formattedFromDate);
-                                    setActiveTo(formattedToDate);
-                                    fetchPurchaseSummary(formattedFromDate, formattedToDate);
-                                    fetchSalesSummary(formattedFromDate, formattedToDate);
-                                }}className={`${report.filterButton} ${report.applyButton}`}
-                            >
-                                Apply
-                            </button>
-                        </div>
-                    )}
-                </div>
- 
-            </div>
-            <div className={report.cardsRow}>
-                <div className={report.reportCard} onClick={()=>{
-                    setPageNumber(1)
-                    setModalData({});
-                    setActiveModal("sales")
-                    fetchModalDetails(`${API_URL}/api/sales/report-details?from=${activeFrom}&to=${activeTo}&page=1&limit=5`)
-                }}>
-                    <ShoppingBag className={report.icon}/>
-                    <h3>Total Sale</h3>
-                    <p className={report.cardValue}>{Number(salesSummary.totalAmount||0).toFixed(2)}</p>
-                    <p className={report.cardCount}>{Number(salesSummary.totalCount||0)}</p>
-                </div>
-                <div className={report.reportCard}onClick={()=>{
-                    setPageNumber(1)
-                    setModalData({});
-                    setActiveModal("purchase")
-                    fetchModalDetails(`${API_URL}/api/purchase/report-details?from=${activeFrom}&to=${activeTo}&page=1&limit=5`)
-                    }}>
-                    <UserRoundPlus className={report.icon}/>
-                    <h3>Total Purchase</h3>
-                    <p className={report.cardValue}>{Number(purchaseSummary.totalAmount||0).toFixed(2)}</p>
-                    <p className={report.cardCount}>{Number(purchaseSummary.totalCount||0)}</p>
-                </div>
-                <div className={report.reportCard}>
-                    <UserRoundArrowLeft className={report.icon}/>
-                    <h3>Net Profit</h3>
-                    <p className={report.cardValue}>{netProfit}</p>
-                </div>
-                <div className={report.reportCard} onClick={()=>{
-                    setPageNumber(1)
-                    setModalData({});
-                    setActiveModal("customerCredit")
-                    fetchModalDetails(`${API_URL}/api/sale-credit/report-summary?page=1&limit=5`)
-                    }}>
-                    <CreditCard className={report.icon}/>
-                    <h3>Customer Credit</h3>
-                    <p className={report.cardValue}>{Number(customerCredit.totalOwed||0).toFixed(2)}</p>
-                    <p className={report.cardCount}>{Number(customerCredit.totalCount||0)}</p>
-                </div>
-                </div>
-                {activeModal && (
-                    <div className={report.overlay}>
-                        <div className={report.modal}>
-                            <button className={report.closeButton} onClick={() => { setActiveModal(null); setPageNumber(1); }}>
-                                <FaTimes />
-                            </button>
-                                
-                            {activeModal === "sales" && (
-                                <div>
-                                    <div className ={report.top}>
-                                    <h3>{formatFilterLabel(activeFilter )}'s Sale Report</h3>
-                                    <button onClick={() => exportToExcel("sales")} className={report.applyButton} disabled={noModelData}>
-                                        Export to Excel
-                                    </button>
-                                    </div>
-                                    <table className={report.reportTable}>
-                                        <thead className={report.header}>
-                                            <tr>    
-                                                <th className={report.names}>customer Name</th>
-                                                <th className={report.names}>Date</th>
-                                                <th className={report.names}>Total Amount</th>
-                                                <th className={report.names}>Payment Type</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className={report.body}>
-                                                {modalData.rows && modalData.rows.map((item, index) => (
-                                                    <tr key={index}>
-                                                        <td className ={report.att}>{item.customerName}</td>
-                                                        <td className={report.att}>{new Date(item.saleDate).toLocaleDateString()}</td>
-                                                        <td className={report.att}>{item.saleTotalAmount}</td>
-                                                        <td className={report.att}>{item.salePaymentType}</td>
-                                                    </tr>
-                                                ))}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            )}
-                            {activeModal === "purchase" && (
-                                <div>
-                                    <div className={report.top}>
-                                    <h3>{formatFilterLabel(activeFilter )}'s purchase Report</h3>
-                                    <button onClick={() => exportToExcel("purchase")} className={report.applyButton}  disabled={noModelData}>
-                                        Export to Excel
-                                    </button>
-                                    </div>
-                                    <table className={report.reportTable}>
-                                        <thead className={report.header}>
-                                            <tr>    
-                                                <th className={report.names}>Supplier Name</th>
-                                                <th className={report.names}>Date</th>
-                                                <th className={report.names}>Total Amount</th>
-                                                <th className={report.names}>Payment Type</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className={report.body}>
-                                                {modalData.rows && modalData.rows.map((item, index) => (
-                                                    <tr key={index}>
-                                                        <td className={report.att}>{item.supplierName}</td>
-                                                        <td className={report.att}>{new Date(item.purchaseDate).toLocaleDateString()}</td>
-                                                        <td className={report.att}>{item.purchaseTotalAmount}</td>
-                                                        <td className={report.att}>{item.purchasePaymentType}</td>
-                                                    </tr>
-                                                ))}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            )}
-                            {activeModal === "customerCredit" && (
-                                <div>
-                                    <h3>{formatFilterLabel(activeFilter )}'s Customer Credit Report</h3>
-                                    <table className={report.reportTable}>  
-                                        <thead className={report.header}>
-                                            <tr>    
-                                                <th className={report.names}>Customer Name</th>
-                                                <th className={report.names}>Credit Amount</th>
-                                                <th className={report.names}>Credit DueDate</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className={report.body}>
-                                                {modalData.rows && modalData.rows.map((item, index) => (
-                                                    <tr key={index}>
-                                                        <td className={report.att}>{item.customerName}</td>
-                                                        <td className={report.att}>{item.saleCreditAmount}</td>
-                                                        <td className={report.att}>{new Date(item.saleCreditDueDate).toLocaleDateString()}</td>
-                                                    </tr>
-                                                ))}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            )}
-
-                            <div className ={report.paginationRow}>
-                                <div >
-                                    <button 
-                                    className = {report.pre}
-                                    disabled={pageNumber===1}
-                                    onClick={()=>{
-                                        const newPage = pageNumber - 1;
-                                        setPageNumber(newPage);
-                                        let url;
-                                        if (activeModal === "sales") {
-                                            url = `${API_URL}/api/sales/report-details?from=${activeFrom}&to=${activeTo}&page=${newPage}&limit=5`;
-                                        } else if (activeModal === "purchase") {
-                                            url = `${API_URL}/api/purchase/report-details?from=${activeFrom}&to=${activeTo}&page=${newPage}&limit=5`;
-                                        } else {
-                                            url = `${API_URL}/api/sale-credit/report-details?page=${newPage}&limit=5`;
-                                        }
-                                        fetchModalDetails(url);
-                                    }}>Previous</button>
-                                </div>
-                                <span>Page {pageNumber} of {modalData.totalPages || 1}</span>
-                                <div >
-                                    <button 
-                                    className={report.next}
-                                        disabled={pageNumber >= (modalData.totalPages||1)}
-                                        onClick={()=>{
-                                            const newPage = pageNumber + 1;
-                                                setPageNumber(newPage);
-                                                let url;
-                                                if (activeModal === "sales") {
-                                                    url = `${API_URL}/api/sales/report-details?from=${activeFrom}&to=${activeTo}&page=${newPage}&limit=5`;
-                                                } else if (activeModal === "purchase") {
-                                                    url = `${API_URL}/api/purchase/report-details?from=${activeFrom}&to=${activeTo}&page=${newPage}&limit=5`;
-                                                } else {
-                                                    url = `${API_URL}/api/sale-credit/report-details?page=${newPage}&limit=5`;
-                                                }
-                                                fetchModalDetails(url);
-                                    }}>
-                                        Next
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                )}
-            <div className={report.compareSection}>
-                <h3>Compare Sales</h3>
-                <div className={report.compareInputsRow}>
-                    <div className={report.compareInputGroup}>
-                            <label>From Date</label>
-                            <DatePickerInput
-                                value={date1}
-                                onChange={setDate1}
-                                placeholder="Select date"
-                            />
-                        </div>
-
-                        <div className={report.compareInputGroup}>
-                            <label>To Date</label>
-                            <DatePickerInput
-                                value={date2}
-                                onChange={setDate2}
-                                placeholder="Select date"
-                            />
-                        </div>
-                    <button
-                        type="submit"
-                        onClick={() => { fetchDay1Sales(date1); fetchDay2Sales(date2); }}
-                        className={report.applyButton}
-                    >Apply</button>
-                </div>
-
-                <div className={report.compareResultsRow}>
-                    <div className={report.compareResultCard}>
-                        <h4>Day 1</h4>
-                        <p className={report.compareLabel}>sale total</p>
-                        <p className={report.compareValue}>{Number(day1Result.totalAmount || 0).toFixed(2)}</p>
-                    </div>
-                    <div className={report.compareResultCard}>
-                        <h4>Day 2</h4>
-                        <p className={report.compareLabel}>sale total</p>
-                        <p className={report.compareValue}>{Number(day2Result.totalAmount || 0).toFixed(2)}</p>
-                    </div>
-                </div>
-            </div>
-        </div>
-    )
+async function fetchJson(url, options) {
+  const response = await fetch(url, options);
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => ({}));
+    throw new Error(errorBody.message || `Request failed (${response.status})`);
+  }
+  return response.json();
 }
 
-export default Report
+function formatRecordCount(value) {
+  const count = Number(value) || 0;
+  return count === 1 ? "1 record" : `${count} records`;
+}
+
+function formatRangeLabel(from, to) {
+  const start = dayjs(from);
+  const end = dayjs(to);
+  if (!start.isValid() || !end.isValid()) return "";
+  if (from === to) return start.format("MMM D, YYYY");
+  return `${start.format("MMM D, YYYY")} – ${end.format("MMM D, YYYY")}`;
+}
+
+function formatFilterLabel(filter) {
+  if (filter === "today") return "Today";
+  if (filter === "thisWeek") return "This week";
+  if (filter === "thisMonth") return "This month";
+  if (filter === "ethiopianYear") return "Ethiopian year";
+  if (filter === "custom") return "Custom range";
+  return filter;
+}
+
+// One card shape for all metrics so spacing, type scale and hit areas stay identical.
+function MetricCard({ icon: Icon, label, value, meta, primary = false, onClick, disabled = false }) {
+  const className = [report.metricCard, primary ? report.metricCardPrimary : ""]
+    .filter(Boolean)
+    .join(" ");
+
+  const body = (
+    <>
+      <span className={report.metricLabel}>
+        <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
+        {label}
+      </span>
+      <span className={report.metricValue}>{value}</span>
+      <span className={report.metricMeta}>{meta}</span>
+    </>
+  );
+
+  if (!onClick) {
+    return <div className={className}>{body}</div>;
+  }
+
+  return (
+    <button type="button" className={className} onClick={onClick} disabled={disabled}>
+      {body}
+    </button>
+  );
+}
+
+function Report() {
+  const initialRange = useMemo(() => getReportDateRange("today"), []);
+  const completedYears = useMemo(() => getCompletedEthiopianYears(new Date()), []);
+  const [purchaseSummary, setPurchaseSummary] = useState({});
+  const [salesSummary, setSalesSummary] = useState({});
+  const [fromDate, setFromDate] = useState(null);
+  const [toDate, setToDate] = useState(null);
+  const [activeFrom, setActiveFrom] = useState(initialRange.from);
+  const [activeTo, setActiveTo] = useState(initialRange.to);
+  const [activeEndExclusive, setActiveEndExclusive] = useState(null);
+
+  // Compare tool: day 1 vs day 2, independent of the period report above.
+  const [date1, setDate1] = useState(null);
+  const [date2, setDate2] = useState(null);
+  const [day1Date, setDay1Date] = useState("");
+  const [day2Date, setDay2Date] = useState("");
+  const [day1Result, setDay1Result] = useState({});
+  const [day2Result, setDay2Result] = useState({});
+  const [day1Loaded, setDay1Loaded] = useState(false);
+  const [day2Loaded, setDay2Loaded] = useState(false);
+  const [showCompare, setShowCompare] = useState(false);
+
+  const [showCustomInput, setShowCustomInput] = useState(false);
+  const [showYearInput, setShowYearInput] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
+  const [selectedEcYear, setSelectedEcYear] = useState(
+    completedYears[0] ? String(completedYears[0].ethiopianYear) : ""
+  );
+  const [customerCredit, setCustomerCredit] = useState({});
+  const [activeFilter, setActiveFilter] = useState("today");
+  const [activeModal, setActiveModal] = useState(null);
+  const [pageNumber, setPageNumber] = useState(1);
+  const [modalData, setModalData] = useState({});
+  const [modalLoading, setModalLoading] = useState(false);
+  const [exporting, setExporting] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState("");
+  const detailRequestRef = useRef(0);
+  const rangeRequestRef = useRef(0);
+  const compareRequestRef = useRef(0);
+
+  const noModelData = !modalData.rows || modalData.rows.length === 0;
+
+  const buildRangeParams = (from, to, endExclusive) => {
+    const params = new URLSearchParams();
+    params.set("from", from);
+    params.set("to", to);
+    if (endExclusive) params.set("endExclusive", endExclusive);
+    return params.toString();
+  };
+
+  const activeRangeParams = () => buildRangeParams(activeFrom, activeTo, activeEndExclusive);
+
+  const fetchPurchaseSummary = (from, to, endExclusive = null) => {
+    const qs = buildRangeParams(from, to, endExclusive);
+    return fetchJson(`${API_URL}/api/purchase/report-summary?${qs}`);
+  };
+
+  const fetchSalesSummary = (from, to, endExclusive = null) => {
+    const qs = buildRangeParams(from, to, endExclusive);
+    return fetchJson(`${API_URL}/api/sales/report-summary?${qs}`);
+  };
+
+  const fetchCustomerCreditSummery = () => {
+    return fetchJson(`${API_URL}/api/sale-credit/report-summary-total`);
+  };
+
+  const fetchModalDetails = (url) => {
+    const requestId = ++detailRequestRef.current;
+    setModalLoading(true);
+    return fetchJson(url)
+      .then((data) => {
+        if (requestId !== detailRequestRef.current) return;
+        setModalData(data || {});
+      })
+      .catch(() => {
+        if (requestId !== detailRequestRef.current) return;
+        toast.error("Failed to load report details");
+      })
+      .finally(() => {
+        if (requestId === detailRequestRef.current) setModalLoading(false);
+      });
+  };
+
+  const loadCurrentRange = async (
+    from = activeFrom,
+    to = activeTo,
+    endExclusive = activeEndExclusive,
+    { reset = false } = {}
+  ) => {
+    const requestId = ++rangeRequestRef.current;
+    setLoading(true);
+    setError("");
+    // Reset only when the range changes: a plain Refresh keeps the numbers visible.
+    if (reset) setLoaded(false);
+    try {
+      const [purchaseData, salesData, creditData] = await Promise.all([
+        fetchPurchaseSummary(from, to, endExclusive),
+        fetchSalesSummary(from, to, endExclusive),
+        fetchCustomerCreditSummery(),
+      ]);
+      // A slower earlier request must not overwrite a newer range.
+      if (requestId !== rangeRequestRef.current) return;
+      setPurchaseSummary(purchaseData || {});
+      setSalesSummary(salesData || {});
+      setCustomerCredit(creditData || {});
+      setLoaded(true);
+    } catch {
+      if (requestId !== rangeRequestRef.current) return;
+      setLoaded(false);
+      setError("Could not load the report. Check the connection, then press Refresh.");
+      toast.error("Failed to load report");
+    } finally {
+      if (requestId === rangeRequestRef.current) setLoading(false);
+    }
+  };
+
+  const applyPreset = (filter) => {
+    const { from, to } = getReportDateRange(filter);
+    setActiveFilter(filter);
+    setActiveEndExclusive(null);
+    setActiveFrom(from);
+    setActiveTo(to);
+    setShowYearInput(false);
+    setShowCustomInput(false);
+    setShowExportMenu(false);
+    void loadCurrentRange(from, to, null, { reset: true });
+  };
+
+  const applyEthiopianYear = () => {
+    const selected = completedYears.find(
+      (year) => String(year.ethiopianYear) === String(selectedEcYear)
+    );
+    if (!selected) return;
+    setActiveFilter("ethiopianYear");
+    setActiveFrom(selected.startDate);
+    // The backend reads the half-open range; the inclusive end is only for display.
+    setActiveTo(selected.endDateInclusive);
+    setActiveEndExclusive(selected.endDateExclusive);
+    setShowYearInput(false);
+    void loadCurrentRange(selected.startDate, selected.endDateInclusive, selected.endDateExclusive, {
+      reset: true,
+    });
+  };
+
+  const applyCustomRange = () => {
+    if (!fromDate || !toDate) return;
+    const formattedFromDate = dayjs(fromDate).format("YYYY-MM-DD");
+    const formattedToDate = dayjs(toDate).format("YYYY-MM-DD");
+    if (dayjs(formattedFromDate).isAfter(dayjs(formattedToDate), "day")) {
+      toast.error("From date must be on or before To date");
+      return;
+    }
+    setActiveFilter("custom");
+    setActiveFrom(formattedFromDate);
+    setActiveTo(formattedToDate);
+    setActiveEndExclusive(null);
+    setShowCustomInput(false);
+    void loadCurrentRange(formattedFromDate, formattedToDate, null, { reset: true });
+  };
+
+  const fetchDaySales = async (date, day, requestId) => {
+    const setResult = day === 1 ? setDay1Result : setDay2Result;
+    const setLoadedFlag = day === 1 ? setDay1Loaded : setDay2Loaded;
+    setLoadedFlag(false);
+    try {
+      const data = await fetchJson(
+        `${API_URL}/api/sales/report-summary?${buildRangeParams(date, date)}`
+      );
+      if (requestId !== compareRequestRef.current) return;
+      setResult(data || {});
+      setLoadedFlag(true);
+    } catch {
+      if (requestId !== compareRequestRef.current) return;
+      toast.error(`Failed to load day ${day} sales`);
+    }
+  };
+
+  const applyCompare = () => {
+    if (!date1 || !date2) return;
+    const first = dayjs(date1).format("YYYY-MM-DD");
+    const second = dayjs(date2).format("YYYY-MM-DD");
+    if (dayjs(first).isAfter(dayjs(second), "day")) {
+      toast.error("Day 1 must be on or before Day 2");
+      return;
+    }
+    const requestId = ++compareRequestRef.current;
+    setDay1Date(first);
+    setDay2Date(second);
+    void fetchDaySales(first, 1, requestId);
+    void fetchDaySales(second, 2, requestId);
+  };
+
+  const totalSale = Number(salesSummary.totalAmount || 0);
+  const totalPurchase = Number(purchaseSummary.totalAmount || 0);
+  const netProfit = totalSale - totalPurchase;
+  const salesCount = Number(salesSummary.totalCount || 0);
+  const purchaseCount = Number(purchaseSummary.totalCount || 0);
+  const creditCount = Number(customerCredit.totalCount || 0);
+  const rangeLabel = formatRangeLabel(activeFrom, activeTo);
+  const hasResults = salesCount > 0 || purchaseCount > 0;
+  const day1Value = day1Loaded ? Number(day1Result.totalAmount || 0) : null;
+  const day2Value = day2Loaded ? Number(day2Result.totalAmount || 0) : null;
+  const dayDelta = day1Value !== null && day2Value !== null ? day2Value - day1Value : null;
+
+  const downloadReport = async (type, format) => {
+    const range = activeRangeParams();
+    const url =
+      type === "sales"
+        ? `${API_URL}/api/sales/report-details?${range}&page=1&limit=10000`
+        : `${API_URL}/api/purchase/report-details?${range}&page=1&limit=10000`;
+    setExporting(`${type}-${format}`);
+    try {
+      const data = await fetchJson(url);
+      const rows = Array.isArray(data?.rows) ? data.rows : [];
+      const worksheet = XLSX.utils.json_to_sheet(rows);
+      const workbook = XLSX.utils.book_new();
+      const sheetName = type === "sales" ? "Sales" : "Purchases";
+      XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
+      const baseName = `${type}-report-${activeFrom}-to-${activeTo}`;
+      if (format === "csv") {
+        XLSX.writeFile(workbook, `${baseName}.csv`, { bookType: "csv" });
+      } else {
+        XLSX.writeFile(workbook, `${baseName}.xlsx`, { bookType: "xlsx" });
+      }
+    } catch {
+      toast.error("Failed to export report");
+    } finally {
+      setExporting("");
+    }
+  };
+
+  const openModal = (kind, url) => {
+    setPageNumber(1);
+    setModalData({});
+    setActiveModal(kind);
+    void fetchModalDetails(url);
+  };
+
+  const closeModal = () => {
+    // Invalidate any in-flight detail request so a late response can't reopen stale rows.
+    detailRequestRef.current += 1;
+    setActiveModal(null);
+    setPageNumber(1);
+    setModalData({});
+    setModalLoading(false);
+  };
+
+  const loadDetailPage = (nextPage) => {
+    setPageNumber(nextPage);
+    let url;
+    if (activeModal === "sales") {
+      url = `${API_URL}/api/sales/report-details?${activeRangeParams()}&page=${nextPage}&limit=5`;
+    } else if (activeModal === "purchase") {
+      url = `${API_URL}/api/purchase/report-details?${activeRangeParams()}&page=${nextPage}&limit=5`;
+    } else {
+      url = `${API_URL}/api/sale-credit/report-summary?page=${nextPage}&limit=5`;
+    }
+    void fetchModalDetails(url);
+  };
+
+  const cardDetailsUrl = (kind) => {
+    if (kind === "sales") {
+      return `${API_URL}/api/sales/report-details?${activeRangeParams()}&page=1&limit=5`;
+    }
+    if (kind === "purchase") {
+      return `${API_URL}/api/purchase/report-details?${activeRangeParams()}&page=1&limit=5`;
+    }
+    return `${API_URL}/api/sale-credit/report-summary?page=1&limit=5`;
+  };
+
+  return (
+    <div className={report.container}>
+      <header className={report.pageHeader}>
+        <div>
+          <h1 className={report.title}>Report</h1>
+          <p className={report.subTitle}>
+            Choose a period to load its sales and purchases. Yearly reports use completed
+            Ethiopian years.
+          </p>
+        </div>
+        <div className={report.headerActions}>
+          <button
+            type="button"
+            className={report.secondaryButton}
+            onClick={() => {
+              setShowExportMenu(false);
+              void loadCurrentRange();
+            }}
+            disabled={loading}
+          >
+            <RefreshCw size={16} strokeWidth={2} aria-hidden="true" />
+            {loading ? "Loading…" : "Refresh"}
+          </button>
+          <div className={report.exportWrap}>
+            <button
+              type="button"
+              className={report.primaryButton}
+              onClick={() => setShowExportMenu((open) => !open)}
+              disabled={!loaded || loading || Boolean(exporting)}
+              aria-haspopup="menu"
+              aria-expanded={showExportMenu}
+            >
+              {exporting ? "Exporting…" : "Export"}
+              <ChevronDown size={16} aria-hidden="true" />
+            </button>
+            {showExportMenu && (
+              <div className={report.exportMenu} role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowExportMenu(false);
+                    void downloadReport("sales", "csv");
+                  }}
+                >
+                  Sales — CSV
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowExportMenu(false);
+                    void downloadReport("sales", "xlsx");
+                  }}
+                >
+                  Sales — Excel
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowExportMenu(false);
+                    void downloadReport("purchase", "csv");
+                  }}
+                >
+                  Purchases — CSV
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowExportMenu(false);
+                    void downloadReport("purchase", "xlsx");
+                  }}
+                >
+                  Purchases — Excel
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <div className={report.filterRow} role="group" aria-label="Report period">
+        {PRESET_FILTERS.map((filter) => (
+          <button
+            key={filter.key}
+            type="button"
+            onClick={() => applyPreset(filter.key)}
+            className={`${report.filterButton} ${
+              activeFilter === filter.key ? report.filterButtonActive : ""
+            }`}
+            aria-pressed={activeFilter === filter.key}
+          >
+            {filter.label}
+          </button>
+        ))}
+
+        <div className={report.filterControl}>
+          <button
+            type="button"
+            onClick={() => {
+              setShowYearInput((open) => !open);
+              setShowCustomInput(false);
+            }}
+            className={`${report.filterButton} ${
+              activeFilter === "ethiopianYear" ? report.filterButtonActive : ""
+            }`}
+            aria-expanded={showYearInput}
+            aria-pressed={activeFilter === "ethiopianYear"}
+          >
+            Ethiopian year
+          </button>
+          {showYearInput && (
+            <div className={report.expandSection}>
+              <select
+                className={report.selectInput}
+                value={selectedEcYear}
+                onChange={(event) => setSelectedEcYear(event.target.value)}
+                aria-label="Select Ethiopian year"
+              >
+                {completedYears.length === 0 && <option value="">No completed year yet</option>}
+                {completedYears.map((year) => (
+                  <option key={year.ethiopianYear} value={year.ethiopianYear}>
+                    {year.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className={report.primaryButton}
+                onClick={applyEthiopianYear}
+                disabled={!selectedEcYear}
+              >
+                Apply
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className={report.filterControl}>
+          <button
+            type="button"
+            onClick={() => {
+              setShowCustomInput((open) => !open);
+              setShowYearInput(false);
+            }}
+            className={`${report.filterButton} ${
+              activeFilter === "custom" ? report.filterButtonActive : ""
+            }`}
+            aria-expanded={showCustomInput}
+            aria-pressed={activeFilter === "custom"}
+          >
+            Custom range
+          </button>
+          {showCustomInput && (
+            <div className={report.expandSection}>
+              <DatePickerInput
+                value={fromDate}
+                onChange={setFromDate}
+                placeholder="From date"
+                aria-label="From date"
+                className={report.dateInput}
+                popoverProps={datePopoverProps}
+              />
+              <DatePickerInput
+                value={toDate}
+                onChange={setToDate}
+                placeholder="To date"
+                aria-label="To date"
+                className={report.dateInput}
+                popoverProps={datePopoverProps}
+              />
+              <button
+                type="button"
+                className={report.primaryButton}
+                onClick={applyCustomRange}
+                disabled={!fromDate || !toDate}
+              >
+                Apply
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className={report.rangeRow}>
+        <p className={report.rangeText}>
+          <span className={report.rangeLabel}>Showing</span>
+          {rangeLabel || "—"}
+        </p>
+        {loading && (
+          <span className={report.loadingBadge}>{loaded ? "Updating…" : "Loading…"}</span>
+        )}
+      </div>
+
+      {error && (
+        <p className={report.errorBanner} role="alert">
+          {error}
+        </p>
+      )}
+
+      <div className={report.cardsRow} aria-busy={loading}>
+        <MetricCard
+          icon={ShoppingBag}
+          label="Total sales"
+          value={loaded ? formatMoney(totalSale) : "—"}
+          meta={loaded ? formatRecordCount(salesCount) : "Not loaded"}
+          onClick={() => openModal("sales", cardDetailsUrl("sales"))}
+          disabled={!loaded || loading}
+        />
+        <MetricCard
+          icon={ShoppingCart}
+          label="Total purchases"
+          value={loaded ? formatMoney(totalPurchase) : "—"}
+          meta={loaded ? formatRecordCount(purchaseCount) : "Not loaded"}
+          onClick={() => openModal("purchase", cardDetailsUrl("purchase"))}
+          disabled={!loaded || loading}
+        />
+        <MetricCard
+          icon={TrendingUp}
+          label="Net profit"
+          value={loaded ? formatMoney(netProfit) : "—"}
+          meta="Sales − purchases"
+          primary
+        />
+        <MetricCard
+          icon={Wallet}
+          label="Customer credit"
+          value={loaded ? formatMoney(customerCredit.totalOwed) : "—"}
+          meta={loaded ? `${creditCount} open ${creditCount === 1 ? "credit" : "credits"}` : "Not loaded"}
+          onClick={() => openModal("customerCredit", cardDetailsUrl("customerCredit"))}
+          disabled={!loaded || loading}
+        />
+      </div>
+
+      {loaded && !loading && !hasResults && (
+        <p className={report.emptyBanner}>
+          No sales or purchases recorded for {rangeLabel || "this period"}.
+        </p>
+      )}
+
+      {activeModal && (
+        <div
+          className={report.overlay}
+          onClick={closeModal}
+          role="presentation"
+        >
+          <div
+            className={report.modal}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${formatFilterLabel(activeFilter)} report details`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              className={report.closeButton}
+              onClick={closeModal}
+              aria-label="Close report details"
+            >
+              <FaTimes />
+            </button>
+
+            {activeModal === "sales" && (
+              <div>
+                <div className={report.top}>
+                  <h3>
+                    {formatFilterLabel(activeFilter)} sales
+                    {modalLoading && <span className={report.loadingBadge}>Loading…</span>}
+                  </h3>
+                  <div className={report.exportActions}>
+                    <button
+                      type="button"
+                      onClick={() => downloadReport("sales", "csv")}
+                      className={report.secondaryButton}
+                      disabled={noModelData || Boolean(exporting)}
+                    >
+                      {exporting === "sales-csv" ? "Exporting…" : "Export CSV"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadReport("sales", "xlsx")}
+                      className={report.primaryButton}
+                      disabled={noModelData || Boolean(exporting)}
+                    >
+                      {exporting === "sales-xlsx" ? "Exporting…" : "Export Excel"}
+                    </button>
+                  </div>
+                </div>
+                <table className={report.reportTable}>
+                  <thead>
+                    <tr>
+                      <th className={report.names}>Customer name</th>
+                      <th className={report.names}>Date</th>
+                      <th className={report.names}>Total amount</th>
+                      <th className={report.names}>Payment type</th>
+                    </tr>
+                  </thead>
+                  <tbody className={report.body}>
+                    {modalData.rows &&
+                      modalData.rows.map((item, index) => (
+                        <tr key={index}>
+                          <td className={report.att}>{item.customerName}</td>
+                          <td className={report.att}>{dayjs(item.saleDate).format("MMM D, YYYY")}</td>
+                          <td className={report.att}>{formatMoney(item.saleTotalAmount)}</td>
+                          <td className={report.att}>{item.salePaymentType}</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+                {!modalLoading && noModelData && (
+                  <p className={report.emptyState}>No sales for the selected range.</p>
+                )}
+              </div>
+            )}
+
+            {activeModal === "purchase" && (
+              <div>
+                <div className={report.top}>
+                  <h3>
+                    {formatFilterLabel(activeFilter)} purchases
+                    {modalLoading && <span className={report.loadingBadge}>Loading…</span>}
+                  </h3>
+                  <div className={report.exportActions}>
+                    <button
+                      type="button"
+                      onClick={() => downloadReport("purchase", "csv")}
+                      className={report.secondaryButton}
+                      disabled={noModelData || Boolean(exporting)}
+                    >
+                      {exporting === "purchase-csv" ? "Exporting…" : "Export CSV"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadReport("purchase", "xlsx")}
+                      className={report.primaryButton}
+                      disabled={noModelData || Boolean(exporting)}
+                    >
+                      {exporting === "purchase-xlsx" ? "Exporting…" : "Export Excel"}
+                    </button>
+                  </div>
+                </div>
+                <table className={report.reportTable}>
+                  <thead>
+                    <tr>
+                      <th className={report.names}>Supplier name</th>
+                      <th className={report.names}>Date</th>
+                      <th className={report.names}>Total amount</th>
+                      <th className={report.names}>Payment type</th>
+                    </tr>
+                  </thead>
+                  <tbody className={report.body}>
+                    {modalData.rows &&
+                      modalData.rows.map((item, index) => (
+                        <tr key={index}>
+                          <td className={report.att}>{item.supplierName}</td>
+                          <td className={report.att}>
+                            {dayjs(item.purchaseDate).format("MMM D, YYYY")}
+                          </td>
+                          <td className={report.att}>{formatMoney(item.purchaseTotalAmount)}</td>
+                          <td className={report.att}>{item.purchasePaymentType}</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+                {!modalLoading && noModelData && (
+                  <p className={report.emptyState}>No purchases for the selected range.</p>
+                )}
+              </div>
+            )}
+
+            {activeModal === "customerCredit" && (
+              <div>
+                <div className={report.top}>
+                  <h3>
+                    Customer credit
+                    {modalLoading && <span className={report.loadingBadge}>Loading…</span>}
+                  </h3>
+                </div>
+                <table className={report.reportTable}>
+                  <thead>
+                    <tr>
+                      <th className={report.names}>Customer name</th>
+                      <th className={report.names}>Credit amount</th>
+                      <th className={report.names}>Credit due date</th>
+                    </tr>
+                  </thead>
+                  <tbody className={report.body}>
+                    {modalData.rows &&
+                      modalData.rows.map((item, index) => (
+                        <tr key={index}>
+                          <td className={report.att}>{item.customerName}</td>
+                          <td className={report.att}>{formatMoney(item.saleCreditAmount)}</td>
+                          <td className={report.att}>
+                            {dayjs(item.saleCreditDueDate).format("MMM D, YYYY")}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+                {!modalLoading && noModelData && (
+                  <p className={report.emptyState}>No open credits.</p>
+                )}
+              </div>
+            )}
+
+            <div className={report.paginationRow}>
+              <button
+                type="button"
+                className={report.secondaryButton}
+                disabled={pageNumber === 1 || modalLoading}
+                onClick={() => loadDetailPage(pageNumber - 1)}
+              >
+                Previous
+              </button>
+              <span className={report.pageInfo}>
+                Page {pageNumber} of {modalData.totalPages || 1}
+              </span>
+              <button
+                type="button"
+                className={report.secondaryButton}
+                disabled={pageNumber >= (modalData.totalPages || 1) || modalLoading}
+                onClick={() => loadDetailPage(pageNumber + 1)}
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <section className={report.compareSection}>
+        <button
+          type="button"
+          className={report.compareToggle}
+          onClick={() => setShowCompare((open) => !open)}
+          aria-expanded={showCompare}
+          aria-controls="compare-panel"
+        >
+          <span className={report.compareTitle}>
+            Compare two days
+            <span className={report.compareHint}>
+              A separate check — it does not change the period report above.
+            </span>
+          </span>
+          <ChevronDown
+            size={20}
+            aria-hidden="true"
+            className={showCompare ? report.chevronOpen : ""}
+          />
+        </button>
+
+        {showCompare && (
+          <div id="compare-panel" className={report.compareBody}>
+            <div className={report.compareInputsRow}>
+              <div className={report.compareInputGroup}>
+                <label htmlFor="compare-day-1">Day 1</label>
+                <DatePickerInput
+                  id="compare-day-1"
+                  value={date1}
+                  onChange={setDate1}
+                  placeholder="Select date"
+                  popoverProps={datePopoverProps}
+                />
+              </div>
+              <div className={report.compareInputGroup}>
+                <label htmlFor="compare-day-2">Day 2</label>
+                <DatePickerInput
+                  id="compare-day-2"
+                  value={date2}
+                  onChange={setDate2}
+                  placeholder="Select date"
+                  popoverProps={datePopoverProps}
+                />
+              </div>
+              <button
+                type="button"
+                className={report.primaryButton}
+                onClick={applyCompare}
+                disabled={!date1 || !date2}
+              >
+                Compare
+              </button>
+            </div>
+
+            {day1Loaded || day2Loaded ? (
+              <div className={report.compareResultsRow}>
+                <div className={report.compareResultCard}>
+                  <h4>{day1Date ? dayjs(day1Date).format("MMM D, YYYY") : "Day 1"}</h4>
+                  <p className={report.compareValue}>
+                    {day1Loaded ? formatMoney(day1Value) : "—"}
+                  </p>
+                  <p className={report.compareMeta}>Sales total</p>
+                </div>
+                <div className={report.compareResultCard}>
+                  <h4>{day2Date ? dayjs(day2Date).format("MMM D, YYYY") : "Day 2"}</h4>
+                  <p className={report.compareValue}>
+                    {day2Loaded ? formatMoney(day2Value) : "—"}
+                  </p>
+                  <p className={report.compareMeta}>
+                    {dayDelta === null
+                      ? "Sales total"
+                      : `${dayDelta >= 0 ? "+" : "−"}${formatMoney(Math.abs(dayDelta))} vs Day 1`}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <p className={report.compareEmpty}>
+                Pick two dates and press Compare to see each day's sales total.
+              </p>
+            )}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+export default Report;

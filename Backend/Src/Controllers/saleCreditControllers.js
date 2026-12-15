@@ -209,12 +209,11 @@ const createSaleCreditPayment = async (req, res) => {
 const getDashboardCustomerCredit = async (req, res) => {
     try {
         const [credit] = await db.query(
-            `SELECT c.customerName,sc.saleCreditAmount,sc.saleCreditDueDate,sc.saleId
+            `SELECT sc.saleCreditId, c.customerName,sc.saleCreditAmount,sc.saleCreditDueDate,sc.saleId
             FROM sale_credit sc
             JOIN customer c ON sc.customerId = c.customerId
             WHERE sc.saleCreditAmount > 0
-            ORDER BY sc.saleCreditDueDate ASC
-            LIMIT 5`
+            ORDER BY sc.saleCreditDueDate ASC`
         );
         res.status(200).json(credit);
     } catch (error) {

@@ -107,11 +107,10 @@ const deleteProduct = async(req,res)=>{
 const getLowStockProducts = async (req, res) => {
     try {
         const [products] = await db.query(
-            `SELECT productName, productType, productQuantity, productSellingPrice
+            `SELECT productId, productName, productType, productQuantity, productPurchasingPrice, productSellingPrice
             FROM product
             WHERE productQuantity < 10
-            ORDER BY productQuantity ASC
-            LIMIT 5`
+            ORDER BY productQuantity ASC`
         );
         res.status(200).json(products);
     }

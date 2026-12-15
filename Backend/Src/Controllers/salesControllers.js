@@ -6,6 +6,16 @@ function toMoney(value) {
     return Math.round(num * 100) / 100;
 }
 
+function buildDateRange(from, to, endExclusive) {
+    if (endExclusive) {
+        return { clause: 'saleDate >= ? AND saleDate < ?', params: [from, endExclusive] };
+    }
+    return { clause: 'saleDate >= ? AND saleDate < DATE_ADD(?, INTERVAL 1 DAY)', params: [from, to] };
+}
+
+// Exports request the full range in one call; cap high enough to include every row.
+const REPORT_EXPORT_MAX_ROWS = 10000;
+
 //create sale records
 const createSale = async(req,res)=>{
     const {customerId, items,payment,credit, requestId} = req.body || {};
@@ -192,14 +202,15 @@ const getDashboardSalesTotal = async (req, res) => {
 
 // Sales report summary
 const getSalesSummary = async (req, res) => {
-    const { from, to } = req.query;
+    const { from, to, endExclusive } = req.query;
     try {
+        const range = buildDateRange(from, to, endExclusive);
         const [result] = await db.query(
             `SELECT COALESCE(SUM(saleTotalAmount), 0) AS totalAmount,
                     COUNT(*) AS totalCount
              FROM sale
-             WHERE DATE(saleDate) BETWEEN ? AND ?`,
-            [from, to]
+             WHERE ${range.clause}`,
+            range.params
         );
         res.status(200).json(result[0]);
     } catch (error) {
@@ -209,31 +220,34 @@ const getSalesSummary = async (req, res) => {
 
 //Sales report detail
 const getSalesDetails = async (req, res) => {
-    const { from, to, page = 1, limit = 10 } = req.query;
-    const offset = (page - 1) * limit;
+    const { from, to, endExclusive, page = 1, limit = 10 } = req.query;
+    const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), REPORT_EXPORT_MAX_ROWS);
+    const safePage = Math.max(Number(page) || 1, 1);
+    const offset = (safePage - 1) * safeLimit;
     try {
+        const range = buildDateRange(from, to, endExclusive);
         const [rows] = await db.query(
             `SELECT s.saleId, s.saleTotalAmount, s.saleDate,ss.salePaymentType, c.customerName
              FROM sale s
              LEFT JOIN sale_payment ss on s.saleId = ss.saleId
              LEFT JOIN customer as c on s.customerId = c.customerId
-             WHERE DATE(saleDate) BETWEEN ? AND ?
+             WHERE ${range.clause}
              ORDER BY saleDate DESC
              LIMIT ? OFFSET ?
              `,
-            [from, to, Number(limit), Number(offset)]
+            [...range.params, safeLimit, offset]
         );
         const [countResult] = await db.query(
             `SELECT COUNT(*) AS totalRows
              FROM sale s
-             WHERE DATE(s.saleDate) BETWEEN ? AND ?`,
-            [from, to]
+             WHERE ${range.clause}`,
+            range.params
         );
         res.status(200).json({
             rows,
             totalRows: countResult[0].totalRows,
-            totalPages: Math.ceil(countResult[0].totalRows / limit),
-            currentPage: Number(page)
+            totalPages: Math.ceil(countResult[0].totalRows / safeLimit),
+            currentPage: safePage
         });
     } catch (error) {
         res.status(500).json({ message: 'Server error', error: error.message });
