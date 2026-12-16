@@ -1,0 +1,153 @@
+// Guards the canonical schema in DataBase/schema.sql. The schema is the only
+// provisioning source for a fresh database, so a missing column or constraint
+// here becomes a runtime failure on the first sale, purchase, or product
+// create. These are text assertions on purpose: they run without a database.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const schemaPath = path.resolve(__dirname, '../DataBase/schema.sql');
+const schema = fs.readFileSync(schemaPath, 'utf8');
+
+// Returns the column/constraint body of one CREATE TABLE block. Every table
+// must end with ENGINE=... so the non-greedy match stops at the right paren.
+function tableBlock(name) {
+  const pattern = new RegExp(
+    `CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?\`?${name}\`?\\s*\\(([\\s\\S]*?)\\)\\s*ENGINE`,
+    'i'
+  );
+  const match = pattern.exec(schema);
+  assert.ok(match, `expected a CREATE TABLE block for ${name} ending in ENGINE=...`);
+  return match[1];
+}
+
+test('schema provisions its own database so an empty server can apply it', () => {
+  assert.notEqual(
+    schema.charCodeAt(0),
+    0xfeff,
+    'a byte-order mark makes mysql reject the first statement'
+  );
+  assert.match(
+    schema,
+    /CREATE\s+DATABASE\s+IF\s+NOT\s+EXISTS\s+`?stm_shop`?/i,
+    'schema.sql must create the database it uses'
+  );
+  assert.match(schema, /^\s*USE\s+`?stm_shop`?\s*;/im, 'schema.sql must select the database');
+});
+
+test('every table is InnoDB with an explicit utf8mb4 charset', () => {
+  const createCount = (schema.match(/^CREATE\s+TABLE\s+\w+/gim) || []).length;
+  const engineCount = (schema.match(/ENGINE\s*=\s*InnoDB/gi) || []).length;
+  assert.ok(createCount > 0, 'schema must create tables');
+  assert.equal(engineCount, createCount, 'every CREATE TABLE needs ENGINE=InnoDB');
+  assert.equal(
+    (schema.match(/CHARSET\s*=\s*utf8mb4/gi) || []).length,
+    createCount,
+    'every CREATE TABLE needs CHARSET=utf8mb4'
+  );
+});
+
+test('product carries the archive flag and a nullable-safe description', () => {
+  const product = tableBlock('product');
+  assert.match(product, /isActive\s+tinyint\(1\)\s+not null\s+default\s+1/i);
+  assert.match(product, /productDescription\s+varchar\(255\)\s+not null\s+default\s+''/i);
+  assert.match(product, /productName\s+varchar\(120\)\s+not null/i, 'product names need room');
+});
+
+test('customer and supplier carry the archive flag and wider names', () => {
+  for (const table of ['customer', 'supplier']) {
+    const block = tableBlock(table);
+    assert.match(block, /isActive\s+tinyint\(1\)\s+not null\s+default\s+1/i, `${table}.isActive`);
+    assert.match(block, new RegExp(`${table}Name\\s+varchar\\(120\\)\\s+not null`, 'i'), `${table} name width`);
+  }
+});
+
+test('the walk-in customer sentinel is seeded at id 0', () => {
+  assert.match(schema, /SET\s+SESSION\s+sql_mode\s*=\s*CONCAT/i, 'must extend sql_mode for the seed');
+  assert.match(schema, /NO_AUTO_VALUE_ON_ZERO/, 'id 0 needs NO_AUTO_VALUE_ON_ZERO');
+  assert.match(
+    schema,
+    /INSERT\s+(?:IGNORE\s+)?INTO\s+customer\s*\(([^)]*customerId[^)]*)\)\s*VALUES\s*\(\s*0\s*,\s*'Walk-in Customer'/i,
+    'customer id 0 must be the walk-in row'
+  );
+  assert.match(schema, /ALTER\s+TABLE\s+customer\s+AUTO_INCREMENT\s*=\s*1/i, 'real customers must start at 1');
+});
+
+test('there is no walk-in supplier: a purchase always names a registered supplier', () => {
+  assert.doesNotMatch(schema, /Walk-in Supplier/i);
+  assert.doesNotMatch(
+    schema,
+    /INSERT\s+(?:IGNORE\s+)?INTO\s+supplier\b/i,
+    'supplier rows are created by the app, never seeded'
+  );
+});
+
+test('credit tables keep the original amount next to the remaining balance', () => {
+  assert.match(tableBlock('sale_credit'), /saleCreditOriginalAmount\s+decimal\(10,2\)\s+not null/i);
+  assert.match(tableBlock('purchase_credit'), /purchaseCreditOriginalAmount\s+decimal\(10,2\)\s+not null/i);
+});
+
+test('credit due dates are required instead of silently defaulting to now', () => {
+  const dueDateChecks = [
+    ['sale_credit', 'saleCreditDueDate'],
+    ['purchase_credit', 'purchaseCreditDueDate'],
+  ];
+  for (const [table, column] of dueDateChecks) {
+    const line = tableBlock(table)
+      .split('\n')
+      .find((candidate) => new RegExp(`^\\s*${column}\\b`, 'i').test(candidate));
+    assert.ok(line, `${table}.${column} must be defined`);
+    assert.match(line, /not null/i, `${table}.${column} must be required`);
+    assert.doesNotMatch(line, /default/i, `${table}.${column} must not default to now`);
+    assert.match(line, /\bdate\b/i, `${table}.${column} is a calendar date`);
+  }
+});
+
+test('every foreign key declares an explicit ON DELETE action', () => {
+  const foreignKeys = (schema.match(/FOREIGN\s+KEY/gi) || []).length;
+  const onDeletes = (schema.match(/ON\s+DELETE/gi) || []).length;
+  assert.ok(foreignKeys > 0, 'schema must declare foreign keys');
+  assert.equal(onDeletes, foreignKeys, 'every FOREIGN KEY needs ON DELETE RESTRICT or CASCADE');
+  for (const table of [
+    'customer', 'supplier', 'product', 'sale', 'sale_item', 'sale_payment',
+    'sale_credit', 'sale_credit_payment', 'purchase', 'purchase_item',
+    'purchase_payment', 'purchase_credit', 'purchase_credit_payment',
+  ]) {
+    assert.doesNotMatch(tableBlock(table), /ON\s+DELETE\s+CASCADE/i, `${table} must restrict deletes`);
+  }
+});
+
+test('money and quantity columns are guarded by CHECK constraints', () => {
+  const product = tableBlock('product');
+  assert.match(product, /CHECK\s*\(\s*productPurchasingPrice\s*>=\s*0\s*\)/i);
+  assert.match(product, /CHECK\s*\(\s*productSellingPrice\s*>=\s*0\s*\)/i);
+  assert.match(product, /CHECK\s*\(\s*productQuantity\s*>=\s*0\s*\)/i);
+  assert.match(product, /CHECK\s*\(\s*isActive\s+IN\s*\(\s*0\s*,\s*1\s*\)\s*\)/i);
+
+  assert.match(tableBlock('sale_item'), /CHECK\s*\(\s*quantity\s*>\s*0\s*\)/i);
+  assert.match(tableBlock('sale_credit'), /CHECK\s*\(\s*saleCreditAmount\s*>=\s*0\s*\)/i);
+  assert.match(tableBlock('purchase_credit'), /CHECK\s*\(\s*purchaseCreditAmount\s*>=\s*0\s*\)/i);
+  assert.match(tableBlock('sale_payment'), /CHECK\s*\(\s*salePaymentAmount\s*>=\s*0\s*\)/i);
+  assert.match(tableBlock('purchase_payment'), /CHECK\s*\(\s*purchasePaymentAmount\s*>=\s*0\s*\)/i);
+});
+
+test('history lookups are indexed by date, customer, and supplier', () => {
+  assert.match(tableBlock('sale'), /INDEX\s+\w+\s*\(\s*saleDate\s*\)/i);
+  assert.match(tableBlock('purchase'), /INDEX\s+\w+\s*\(\s*purchaseDate\s*\)/i);
+  assert.match(tableBlock('sale_credit'), /INDEX\s+\w+\s*\(\s*saleCreditDueDate\s*\)/i);
+  assert.match(tableBlock('purchase_credit'), /INDEX\s+\w+\s*\(\s*purchaseCreditDueDate\s*\)/i);
+});
+
+test('idempotency keys stay unique per sale, purchase, and credit payment', () => {
+  assert.match(tableBlock('sale'), /UNIQUE\s+KEY\s+\w+\s*\(\s*requestId\s*\)/i);
+  assert.match(tableBlock('purchase'), /UNIQUE\s+KEY\s+\w+\s*\(\s*requestId\s*\)/i);
+  assert.match(
+    tableBlock('sale_credit_payment'),
+    /UNIQUE\s+KEY\s+\w+\s*\(\s*saleCreditId\s*,\s*requestId\s*\)/i
+  );
+  assert.match(
+    tableBlock('purchase_credit_payment'),
+    /UNIQUE\s+KEY\s+\w+\s*\(\s*purchaseCreditId\s*,\s*requestId\s*\)/i
+  );
+});
