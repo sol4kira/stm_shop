@@ -59,6 +59,7 @@ test('CORS allows only configured origins with credentials and blocks others', a
     });
     assert.equal(allowed.headers['access-control-allow-origin'], 'http://localhost:5173');
     assert.equal(allowed.headers['access-control-allow-credentials'], 'true');
+    assert.match(allowed.headers['access-control-expose-headers'], /X-Request-Id/i);
 
     const blocked = await request(server, {
       path: '/api/health',
@@ -106,5 +107,50 @@ test('no controller returns error.message to clients and DB TLS verification is 
   for (const dbFile of ['Src/Config/db.js', 'Src/Config/dbConfig.js']) {
     const dbSource = fs.readFileSync(dbFile, 'utf8');
     assert.ok(!dbSource.includes('rejectUnauthorized: false'), dbFile);
+  }
+});
+
+test('every response carries a fresh request id and errors stay generic', async () => {
+  const server = await listen(createApp());
+  try {
+    const health = await request(server, { path: '/api/health' });
+    assert.equal(health.status, 200);
+    assert.match(health.headers['x-request-id'], /^[0-9a-f-]{36}$/);
+
+    const malformed = await request(server, {
+      method: 'POST',
+      path: '/api/auth/login',
+      headers: { 'content-type': 'application/json' },
+      body: '{"username": ',
+    });
+    assert.equal(malformed.status, 400);
+    assert.match(malformed.headers['x-request-id'], /^[0-9a-f-]{36}$/);
+    assert.notEqual(malformed.headers['x-request-id'], health.headers['x-request-id']);
+    assert.deepEqual(malformed.body, { message: 'Invalid JSON body' });
+  } finally {
+    await close(server);
+  }
+});
+
+test('write requests are rate limited while reads are not', async () => {
+  const server = await listen(createApp({ writeRateLimit: 2 }));
+  try {
+    const write = () =>
+      request(server, {
+        method: 'POST',
+        path: '/api/products',
+        body: { productName: 'x' },
+      });
+
+    assert.equal((await write()).status, 401);
+    assert.equal((await write()).status, 401);
+    const limited = await write();
+    assert.equal(limited.status, 429);
+    assert.deepEqual(limited.body, { message: 'Too many requests. Try again later.' });
+
+    const read = await request(server, { path: '/api/products' });
+    assert.equal(read.status, 401);
+  } finally {
+    await close(server);
   }
 });

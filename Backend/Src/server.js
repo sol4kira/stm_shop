@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
+const crypto = require('crypto');
 const { rateLimit } = require('express-rate-limit');
 const cookieParser = require('cookie-parser');
 require('dotenv').config({ quiet: true });
@@ -16,6 +17,10 @@ const purchaseCreditRoute = require('./Routes/purchaseCreditRouter.js');
 const saleCreditRoute = require('./Routes/saleCreditRouter.js');
 const reportRoute = require('./Routes/reportRoute.js');
 const { requireAuth, requireCsrf } = require('./Middleware/auth.js');
+const { validateEnv } = require('./Config/env.js');
+
+const DEFAULT_WRITE_RATE_LIMIT = 120;
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 function getAllowedOrigins() {
   const configured = (process.env.FRONTEND_ORIGIN || '')
@@ -28,10 +33,20 @@ function getAllowedOrigins() {
   return ['http://localhost:5173', 'http://127.0.0.1:5173'];
 }
 
-function createApp() {
+function createApp({ writeRateLimit = DEFAULT_WRITE_RATE_LIMIT } = {}) {
   const app = express();
 
   app.disable('x-powered-by');
+
+  // One correlation id per request. Generated server-side so a client cannot
+  // inject a chosen value into logs; echoed in the header for support tickets.
+  app.use((req, res, next) => {
+    const requestId = crypto.randomUUID();
+    req.requestId = requestId;
+    res.locals.requestId = requestId;
+    res.setHeader('X-Request-Id', requestId);
+    next();
+  });
 
   const trustProxy = Number(process.env.TRUST_PROXY);
   if (Number.isInteger(trustProxy) && trustProxy > 0) {
@@ -50,6 +65,7 @@ function createApp() {
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'X-CSRF-Token'],
+      exposedHeaders: ['X-Request-Id'],
       maxAge: 600,
     })
   );
@@ -69,6 +85,18 @@ function createApp() {
     message: { message: 'Too many requests. Try again later.' },
   });
   app.use('/api', globalLimiter);
+
+  // Writes are the expensive path (transactions, stock, credits), so they get
+  // their own budget. Reads only hit the global limiter above.
+  const writeLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: writeRateLimit,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: (req) => SAFE_METHODS.has((req.method || 'GET').toUpperCase()),
+    message: { message: 'Too many requests. Try again later.' },
+  });
+  app.use('/api', writeLimiter);
 
   const loginLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -110,7 +138,7 @@ function createApp() {
     if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) {
       return res.status(400).json({ message: 'Invalid JSON body' });
     }
-    console.error('[server] unhandled error:', err);
+    console.error(`[server] unhandled error (requestId=${req.requestId}):`, err);
     return res.status(500).json({ message: 'Server error' });
   });
 
@@ -120,6 +148,13 @@ function createApp() {
 const app = createApp();
 
 if (require.main === module) {
+  try {
+    validateEnv(process.env);
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
+
   const PORT = process.env.PORT || 3000;
   app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);

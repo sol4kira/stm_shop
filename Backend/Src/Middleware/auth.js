@@ -21,7 +21,7 @@ function createRequireAuth({ getSession: getSessionFn = getSession } = {}) {
       req.session = session;
       return next();
     } catch (error) {
-      console.error('[auth] session lookup failed:', error);
+      console.error(`[auth] session lookup failed (requestId=${req.requestId || 'n/a'}):`, error);
       return res.status(500).json({ message: 'Server error' });
     }
   };

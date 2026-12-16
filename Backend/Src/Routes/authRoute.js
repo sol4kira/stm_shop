@@ -96,7 +96,7 @@ function createAuthRouter({
       try {
         passwordOk = await argon2.verify(user ? user.passwordHash : DUMMY_PASSWORD_HASH, password);
       } catch (verifyError) {
-        console.error('[auth] password verify failed:', verifyError);
+        console.error(`[auth] password verify failed (requestId=${req.requestId || 'n/a'}):`, verifyError);
         passwordOk = false;
       }
 
@@ -144,7 +144,7 @@ function createAuthRouter({
         csrfToken,
       });
     } catch (error) {
-      console.error('[auth] login failed:', error);
+      console.error(`[auth] login failed (requestId=${req.requestId || 'n/a'}):`, error);
       return res.status(500).json({ message: 'Server error' });
     }
   });
@@ -164,7 +164,7 @@ function createAuthRouter({
       securityLog('lock', { shopkeeperId: req.shopkeeperId, ip: req.ip }, 'info');
       return res.json({ message: 'Locked' });
     } catch (error) {
-      console.error('[auth] lock failed:', error);
+      console.error(`[auth] lock failed (requestId=${req.requestId || 'n/a'}):`, error);
       return res.status(500).json({ message: 'Server error' });
     }
   });
@@ -176,7 +176,7 @@ function createAuthRouter({
       securityLog('logout', { shopkeeperId: req.shopkeeperId, ip: req.ip }, 'info');
       return res.json({ message: 'Signed out' });
     } catch (error) {
-      console.error('[auth] logout failed:', error);
+      console.error(`[auth] logout failed (requestId=${req.requestId || 'n/a'}):`, error);
       return res.status(500).json({ message: 'Server error' });
     }
   });
