@@ -1,10 +1,18 @@
 ﻿const db = require('../Config/db');
 const { serverError } = require('../Utils/http.js');
+const {
+    MAX_AMOUNT_CENTS,
+    toCents,
+    centsToAmount,
+    centsToNumber,
+} = require('../Utils/money.js');
+const { toIntegerId, isPositiveInteger, isIsoDate, isPaymentType } = require('../Utils/validate.js');
 
-function toMoney(value) {
-    const num = Number(value);
-    if (!Number.isFinite(num)) return null;
-    return Math.round(num * 100) / 100;
+// Converts a stored DECIMAL amount to a JSON number without introducing float
+// error in the conversion.
+function readMoney(value) {
+    const cents = toCents(value);
+    return cents === null ? null : centsToNumber(cents);
 }
 
 function buildDateRange(from, to, endExclusive) {
@@ -20,20 +28,69 @@ const REPORT_EXPORT_MAX_ROWS = 10000;
 //Create purchase record
 const createPurchase = async (req,res)=>{
     const {items,payment,supplierId,credit, requestId} = req.body || {};
-    const connection = await db.getConnection();
     const normalizedRequestId = typeof requestId === 'string' ? requestId.trim() : '';
+    let connection = null;
 
     try{
         if (!normalizedRequestId) {
             return res.status(400).json({ message: 'requestId is required' });
         }
-        if (!supplierId) {
-            return res.status(400).json({ message: 'supplierId is required' });
+        // There is no walk-in supplier: every purchase names a registered one.
+        const supplierKey = toIntegerId(supplierId);
+        if (supplierKey === null || supplierKey === 0) {
+            return res.status(400).json({ message: 'A registered supplier is required' });
         }
         if (!Array.isArray(items) || items.length === 0) {
             return res.status(400).json({ message: 'At least one purchase item is required' });
         }
 
+        const paymentType = payment?.purchasePaymentType;
+        if (!isPaymentType(paymentType)) {
+            return res.status(400).json({ message: 'A valid payment type is required' });
+        }
+
+        // Price the basket in cents before touching the database, so an invalid
+        // line rejects the whole request without opening a transaction.
+        const lineItems = [];
+        let totalCents = 0;
+        for (const item of items) {
+            const quantity = Number(item.quantity);
+            const priceCents = toCents(item.purchasePrice);
+            if (!isPositiveInteger(quantity) || priceCents === null) {
+                return res.status(400).json({ message: 'Invalid purchase item quantity or price' });
+            }
+            const lineCents = priceCents * quantity;
+            if (!Number.isSafeInteger(lineCents)) {
+                return res.status(400).json({ message: 'Purchase total is too large' });
+            }
+            totalCents += lineCents;
+            lineItems.push({ productId: item.productId, quantity, priceCents });
+        }
+        if (totalCents > MAX_AMOUNT_CENTS) {
+            return res.status(400).json({ message: 'Purchase total is too large' });
+        }
+
+        const paidCents = toCents(payment?.purchasePaymentAmount);
+        if (paidCents === null) {
+            return res.status(400).json({ message: 'A paid amount is required' });
+        }
+        if (paidCents > totalCents) {
+            return res.status(400).json({ message: 'Paid amount cannot exceed the purchase total' });
+        }
+        if (paymentType !== 'credit' && paidCents !== totalCents) {
+            return res.status(400).json({ message: 'Paid amount must equal the purchase total' });
+        }
+
+        // Credit is derived on the server: never trust a client-supplied amount.
+        let creditCents = 0;
+        if (paymentType === 'credit') {
+            if (!isIsoDate(credit?.purchaseCreditDueDate)) {
+                return res.status(400).json({ message: 'A credit purchase needs a due date' });
+            }
+            creditCents = totalCents - paidCents;
+        }
+
+        connection = await db.getConnection();
         await connection.beginTransaction();
 
         const [existingPurchases] = await connection.query(
@@ -45,7 +102,7 @@ const createPurchase = async (req,res)=>{
             return res.status(200).json({
                 message: 'Purchase already recorded',
                 purchaseId: existingPurchases[0].purchaseId,
-                purchaseTotalAmount: toMoney(existingPurchases[0].purchaseTotalAmount),
+                purchaseTotalAmount: readMoney(existingPurchases[0].purchaseTotalAmount),
                 requestId: normalizedRequestId,
                 idempotent: true,
             });
@@ -53,56 +110,46 @@ const createPurchase = async (req,res)=>{
 
         const [purchaseResult] = await connection.query(
             'INSERT INTO purchase(purchaseTotalAmount,supplierId,requestId) VALUES (?,?,?)',
-            [0,supplierId,normalizedRequestId]
+            [0,supplierKey,normalizedRequestId]
         );
 
         const purchaseId = purchaseResult.insertId;
 
-        let totalAmount = 0;
-
-        for(const item of items ){
-            const quantity = Number(item.quantity);
-            const purchasePrice = toMoney(item.purchasePrice);
-            if (!Number.isInteger(quantity) || quantity <= 0 || purchasePrice === null || purchasePrice < 0) {
-                await connection.rollback();
-                return res.status(400).json({ message: 'Invalid purchase item quantity or price' });
-            }
-            const itemTotal = toMoney(purchasePrice * quantity);
-            totalAmount = toMoney(totalAmount + itemTotal);
-
+        for(const line of lineItems ){
             await connection.query(
                 'INSERT INTO purchase_item(purchasePrice, quantity,productId,purchaseId) VALUES(?,?,?,?)',
-                [purchasePrice,quantity,item.productId, purchaseId]
+                [centsToAmount(line.priceCents),line.quantity,line.productId, purchaseId]
             );
 
             await connection.query(
-                'UPDATE product SET productQuantity = productQuantity + ?, isActive = 1 WHERE productId = ?',
-                [quantity, item.productId]
+                'UPDATE product SET productQuantity = productQuantity + ? WHERE productId = ?',
+                [line.quantity, line.productId]
             );
-
         }
         await connection.query(
             'UPDATE purchase SET purchaseTotalAmount =? WHERE purchaseId =?',
-            [totalAmount,purchaseId]
+            [centsToAmount(totalCents),purchaseId]
         );
 
         await connection.query(
             'INSERT INTO purchase_payment(purchasePaymentType,purchasePaymentAmount,purchaseId) VALUES (?,?,?)',
-            [payment?.purchasePaymentType, toMoney(payment?.purchasePaymentAmount) ?? 0, purchaseId]
+            [paymentType, centsToAmount(paidCents), purchaseId]
         );
 
-        //insert Purchase Credit
-        if (payment?.purchasePaymentType === 'credit') {
+        // A credit row only exists when money is actually owed.
+        if (paymentType === 'credit' && creditCents > 0) {
             await connection.query(
-                'INSERT INTO purchase_credit(purchaseCreditAmount, purchaseCreditDueDate, purchaseId, supplierId) VALUES (?,?,?,?)',
-                [toMoney(credit?.purchaseCreditAmount) ?? toMoney(totalAmount - (toMoney(payment?.purchasePaymentAmount) ?? 0)), credit?.purchaseCreditDueDate, purchaseId, supplierId]
+                'INSERT INTO purchase_credit(purchaseCreditAmount, purchaseCreditOriginalAmount, purchaseCreditDueDate, purchaseId, supplierId) VALUES (?,?,?,?,?)',
+                [centsToAmount(creditCents), centsToAmount(totalCents), credit.purchaseCreditDueDate, purchaseId, supplierKey]
             );
         }
 
         await connection.commit();
-        res.status(201).json({message:"Purchase have been recorded successfully",purchaseId, purchaseTotalAmount: totalAmount, requestId: normalizedRequestId, idempotent: false})
+        res.status(201).json({message:"Purchase have been recorded successfully",purchaseId, purchaseTotalAmount: centsToNumber(totalCents), purchaseCreditAmount: centsToNumber(creditCents), requestId: normalizedRequestId, idempotent: false})
     }catch(error){
-        try { await connection.rollback(); } catch (_) {}
+        if (connection) {
+            try { await connection.rollback(); } catch (_) {}
+        }
         if (error && (error.code === 'ER_DUP_ENTRY' || error.errno === 1062) && normalizedRequestId) {
             try {
                 const [rows] = await db.query('SELECT purchaseId, purchaseTotalAmount FROM purchase WHERE requestId = ? LIMIT 1', [normalizedRequestId]);
@@ -110,7 +157,7 @@ const createPurchase = async (req,res)=>{
                     return res.status(200).json({
                         message: 'Purchase already recorded',
                         purchaseId: rows[0].purchaseId,
-                        purchaseTotalAmount: toMoney(rows[0].purchaseTotalAmount),
+                        purchaseTotalAmount: readMoney(rows[0].purchaseTotalAmount),
                         requestId: normalizedRequestId,
                         idempotent: true,
                     });
@@ -119,7 +166,7 @@ const createPurchase = async (req,res)=>{
         }
         return serverError(res, error, 'purchaseControllers');
     }finally{
-        connection.release();
+        if (connection) connection.release();
     }
 };
 
@@ -132,9 +179,12 @@ const getAllPurchase = async(req,res)=>{
                 TIME_FORMAT(p.purchaseDate,'%H:%i:%s') AS purchaseTime,
                 p.purchaseTotalAmount, 
                 p.supplierId,
+                s.supplierName,
                 pp.purchasePaymentType
             FROM purchase p
-            LEFT JOIN purchase_payment pp on p.purchaseId = pp.purchaseId`
+            LEFT JOIN supplier s ON p.supplierId = s.supplierId
+            LEFT JOIN purchase_payment pp on p.purchaseId = pp.purchaseId
+            ORDER BY p.purchaseId DESC`
         );
         res.status(200).json(rows);
     }catch(error){

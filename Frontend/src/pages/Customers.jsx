@@ -120,8 +120,14 @@ function Customers(){
                 <tbody className={styles.body}>
                     {sortedCustomer.filter(item => (item.customerName || "").toLowerCase().includes(searchTerm.toLowerCase()))
                     .map(item=>(
-                    <tr key={item.customerId} onClick={() => { setSelectedCustomer(item);setEditData(item); setDeleteError("");}}>
-                    <td className={styles.att}>{item.customerName}</td>
+                    <tr key={item.customerId} onClick={() => {
+                        if (Number(item.customerId) === 0) {
+                            toast("Walk-in Customer is a system record");
+                            return;
+                        }
+                        setSelectedCustomer(item);setEditData(item); setDeleteError("");
+                    }}>
+                    <td className={styles.att}>{item.customerName}{Number(item.customerId) === 0 && " (system)"}</td>
                     <td className={styles.att}>{item.customerPhoneNumber}</td>
                     </tr>
                     ))}

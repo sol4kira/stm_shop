@@ -76,9 +76,13 @@ const createCustomer = async(req,res)=>{
 const updateCustomer = async(req,res)=>{
     try{
         const{id} = req.params;
+        // customerId 0 is the walk-in sentinel: a system record, not editable.
+        if (Number(id) === 0) {
+            return res.status(400).json({message:'The walk-in customer is a system record and cannot be modified.'});
+        }
         const {
             customerName,customerPhoneNumber
-        }=req.body;
+        }=req.body || {};
         const [result] = await db.query(
             'UPDATE customer SET customerName = ?, customerPhoneNumber = ? WHERE customerId=?',
             [customerName,customerPhoneNumber,id]
@@ -97,6 +101,10 @@ const updateCustomer = async(req,res)=>{
 const deleteCustomer= async(req,res)=>{
     try{
         const {id} = req.params
+        // customerId 0 is the walk-in sentinel: a system record, not deletable.
+        if (Number(id) === 0) {
+            return res.status(400).json({message:'The walk-in customer is a system record and cannot be deleted.'});
+        }
         const[result] = await db.query(
             'DELETE FROM customer WHERE customerId =?',[id]
         );

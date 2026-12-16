@@ -4,6 +4,8 @@ import purchaseStyle from "./sales.module.css";
 import { FaTimes, FaTrash } from "react-icons/fa";
 import { API_URL, apiFetch } from "../../client";
 import { matchesSearch } from "../utils/search";
+import { centsToNumber, toCents } from "../utils/money";
+import { createRequestId } from "../utils/requestId";
 import toast from "react-hot-toast";
 
 function Purchase(){
@@ -76,20 +78,20 @@ function Purchase(){
     };
 
     const handleSubmit = async () => {
-        if (isSubmitting || hasPaymentError || hasCreditError) return;
+        if (isSubmitting || hasPaymentError || hasCreditError || hasSupplierError) return;
         const validItems = items.filter(i => i.productId && i.quantity && i.purchasePrice !== "");
         if (validItems.length === 0) { toast.error("Add at least one valid item"); return; }
         setIsSubmitting(true);
         try {
-            const requestId = (globalThis.crypto?.randomUUID?.() || `purchase-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+            const requestId = createRequestId("purchase");
             const res = await apiFetch(`${API_URL}/api/purchase`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    supplierId: supplierId || 4,
-                    items: validItems.map((i) => ({ productId: i.productId, quantity: Number(i.quantity), purchasePrice: Number(i.purchasePrice) })),
-                    payment: { purchasePaymentType: payment.purchasePaymentType, purchasePaymentAmount: Number(payment.purchasePaymentAmount || 0) },
-                    credit: { purchaseCreditAmount: totalAmount - Number(payment.purchasePaymentAmount || 0), purchaseCreditDueDate: credit.purchaseCreditDueDate },
+                    supplierId: Number(supplierId || 0),
+                    items: validItems.map((i) => ({ productId: i.productId, quantity: Number(i.quantity), purchasePrice: i.purchasePrice })),
+                    payment: { purchasePaymentType: payment.purchasePaymentType, purchasePaymentAmount: centsToNumber(paidCents) },
+                    credit: { purchaseCreditDueDate: credit.purchaseCreditDueDate },
                     requestId,
                 })
             });
@@ -106,9 +108,24 @@ function Purchase(){
         }
     };
 
-    const totalAmount = items.reduce((sum, item) => sum + (Number(item.quantity || 0) * Number(item.purchasePrice || 0)), 0);
-    const hasPaymentError = parseFloat(payment.purchasePaymentAmount || 0) !== totalAmount && payment.purchasePaymentType !== "credit";
-    const hasCreditError = payment.purchasePaymentType === "credit" && (!supplierId || String(supplierId) === "4");
+    // Totals are summed in cents so 10.10 * 3 is exactly 30.30.
+    const totalCents = items.reduce((sum, item) => {
+        const priceCents = toCents(item.purchasePrice);
+        const quantity = Number(item.quantity || 0);
+        if (priceCents === null || !Number.isInteger(quantity) || quantity <= 0) return sum;
+        return sum + priceCents * quantity;
+    }, 0);
+    const totalAmount = centsToNumber(totalCents);
+    const paidInput = String(payment.purchasePaymentAmount ?? "").trim();
+    const paidCents = paidInput === "" ? 0 : toCents(paidInput);
+    const creditCents = paidCents === null ? 0 : Math.max(totalCents - paidCents, 0);
+    const hasPaymentError =
+        paidCents === null ||
+        paidCents > totalCents ||
+        (payment.purchasePaymentType !== "credit" && paidCents !== totalCents);
+    // There is no walk-in supplier: every purchase must name a registered one.
+    const hasSupplierError = Number(supplierId || 0) <= 0;
+    const hasCreditError = payment.purchasePaymentType === "credit" && !credit.purchaseCreditDueDate;
 
     const openDetails = async (purchaseId) => {
         setDetailsLoadingId(purchaseId);
@@ -244,16 +261,17 @@ function Purchase(){
                             <div className={purchaseStyle.creditSection}>
                                 <p className={purchaseStyle.creditTitle}>Credit details</p>
                                 <label htmlFor="creditAmount">Credit amount</label>
-                                <input type="text" id="creditAmount" value={totalAmount - Number(payment.purchasePaymentAmount || 0)} readOnly />
+                                <input type="text" id="creditAmount" value={centsToNumber(creditCents)} readOnly />
                                 <label htmlFor="DueDate">Due date</label>
                                 <input type="date" id="DueDate" value={credit.purchaseCreditDueDate} onChange={(e) => setCredit({...credit, purchaseCreditDueDate: e.target.value})} />
                             </div>
                         )}
-                        {hasPaymentError && <p style={{ color: "#b42318", fontSize: "12px" }}>Paid amount must equal total amount ({totalAmount})</p>}
-                        {hasCreditError && <p style={{ color: "#b42318", fontSize: "12px" }}>Select a registered supplier for credit purchases</p>}
+                        {hasPaymentError && <p style={{ color: "#b42318", fontSize: "12px" }}>{payment.purchasePaymentType === "credit" ? `Paid amount cannot exceed the total (${totalAmount})` : `Paid amount must equal total amount (${totalAmount})`}</p>}
+                        {hasSupplierError && <p style={{ color: "#b42318", fontSize: "12px" }}>Select the supplier for this purchase</p>}
+                        {hasCreditError && <p style={{ color: "#b42318", fontSize: "12px" }}>A credit purchase needs a due date</p>}
                         <p className={purchaseStyle.total}>Total: {totalAmount} birr</p>
                     </div>
-                    <button type="button" className={purchaseStyle.submit} disabled={isSubmitting || hasPaymentError || hasCreditError} onClick={handleSubmit}>{isSubmitting ? "Saving..." : "Save purchase"}</button>
+                    <button type="button" className={purchaseStyle.submit} disabled={isSubmitting || hasPaymentError || hasCreditError || hasSupplierError} onClick={handleSubmit}>{isSubmitting ? "Saving..." : "Save purchase"}</button>
                 </div>
             </div>}
 

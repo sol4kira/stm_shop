@@ -4,6 +4,8 @@ import saleStyle from "./sales.module.css";
 import { FaTimes } from "react-icons/fa";
 import { API_URL, apiFetch } from "../../client";
 import { matchesSearch } from "../utils/search";
+import { centsToNumber, toCents } from "../utils/money";
+import { createRequestId } from "../utils/requestId";
 import toast from "react-hot-toast";
 
 function Sales(){
@@ -83,8 +85,6 @@ function Sales(){
         return matchesText && matchesPayment;
     });
 
-    const totalSaleAmount = productInput.reduce((sum, item) => sum + (Number(item.quantity || 0) * Number(item.salePrice || 0)), 0);
-
     const addProduct = () => {
         const selected = allProducts.find(p => p.productId === parseInt(selectedProductId));
         if (!selected) return;
@@ -118,8 +118,26 @@ function Sales(){
         setCustomerId("");
     };
 
-    const hasCustomerError = payment.salePaymentType === "credit" && (!customerId || String(customerId) === "9");
-    const hasPaymentError = parseFloat(payment.salePaymentAmount || 0) !== totalSaleAmount && payment.salePaymentType !== "credit";
+    // Totals are summed in cents so 0.10 + 0.20 is exactly 0.30.
+    const totalCents = productInput.reduce((sum, item) => {
+        const priceCents = toCents(item.salePrice);
+        const quantity = Number(item.quantity || 0);
+        if (priceCents === null || !Number.isInteger(quantity) || quantity <= 0) return sum;
+        return sum + priceCents * quantity;
+    }, 0);
+    const totalSaleAmount = centsToNumber(totalCents);
+    const paidInput = String(payment.salePaymentAmount ?? "").trim();
+    const paidCents = paidInput === "" ? 0 : toCents(paidInput);
+    const creditCents = paidCents === null ? 0 : Math.max(totalCents - paidCents, 0);
+
+    // Walk-in is customerId 0. It is a real row, not a fallback, so credit
+    // sales only accept a registered customer (id 1 and up).
+    const numericCustomerId = Number(customerId || 0);
+    const hasCustomerError = payment.salePaymentType === "credit" && numericCustomerId <= 0;
+    const hasPaymentError =
+        paidCents === null ||
+        paidCents > totalCents ||
+        (payment.salePaymentType !== "credit" && paidCents !== totalCents);
     const hasStockError = productInput.some(item => {
         const product = allProducts.find(p => String(p.productId) === String(item.productId));
         return product && parseInt(item.quantity || 0) > Number(product.productQuantity || 0);
@@ -134,15 +152,15 @@ function Sales(){
         }
         setIsSubmitting(true);
         try {
-            const requestId = (globalThis.crypto?.randomUUID?.() || `sale-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+            const requestId = createRequestId("sale");
             const res = await apiFetch(`${API_URL}/api/sales`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    customerId: customerId || 9,
-                    items: items.map((i) => ({ productId: i.productId, quantity: Number(i.quantity), salePrice: Number(i.salePrice) })),
-                    payment: { salePaymentType: payment.salePaymentType, salePaymentAmount: Number(payment.salePaymentAmount || 0) },
-                    credit: { saleCreditAmount: totalSaleAmount - Number(payment.salePaymentAmount || 0), saleCreditDueDate: credit.saleCreditDueDate },
+                    customerId: numericCustomerId,
+                    items: items.map((i) => ({ productId: i.productId, quantity: Number(i.quantity), salePrice: i.salePrice })),
+                    payment: { salePaymentType: payment.salePaymentType, salePaymentAmount: centsToNumber(paidCents) },
+                    credit: { saleCreditDueDate: credit.saleCreditDueDate },
                     requestId,
                 })
             });
@@ -253,12 +271,12 @@ function Sales(){
                             <div className={saleStyle.creditSection}>
                                 <p className={saleStyle.creditTitle}>Credit details</p>
                                 <label htmlFor="creditAmount">Credit amount</label>
-                                <input type="text" id="creditAmount" value={totalSaleAmount - Number(payment.salePaymentAmount || 0)} readOnly />
+                                <input type="text" id="creditAmount" value={centsToNumber(creditCents)} readOnly />
                                 <label htmlFor="DueDate">Due date</label>
                                 <input type="date" id="DueDate" value={credit.saleCreditDueDate} onChange={(e)=>setCredit({...credit,saleCreditDueDate:e.target.value})}/>
                             </div>
                         )}
-                        {hasPaymentError && <p style={{ color: "#b42318", fontSize: "12px" }}>Paid amount must equal total amount ({totalSaleAmount})</p>}
+                        {hasPaymentError && <p style={{ color: "#b42318", fontSize: "12px" }}>{payment.salePaymentType === "credit" ? `Paid amount cannot exceed the total (${totalSaleAmount})` : `Paid amount must equal total amount (${totalSaleAmount})`}</p>}
                         {hasCustomerError && <p style={{ color: "#b42318", fontSize: "12px" }}>Select a registered customer for credit sales</p>}
                         <p className={saleStyle.total}>Total: {totalSaleAmount} birr</p>
                     </div>

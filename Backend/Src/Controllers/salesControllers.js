@@ -1,10 +1,18 @@
 ﻿const db = require('../Config/db');
 const { serverError } = require('../Utils/http.js');
+const {
+    MAX_AMOUNT_CENTS,
+    toCents,
+    centsToAmount,
+    centsToNumber,
+} = require('../Utils/money.js');
+const { toIntegerId, isPositiveInteger, isIsoDate, isPaymentType } = require('../Utils/validate.js');
 
-function toMoney(value) {
-    const num = Number(value);
-    if (!Number.isFinite(num)) return null;
-    return Math.round(num * 100) / 100;
+// Converts a stored DECIMAL amount to a JSON number without introducing float
+// error in the conversion.
+function readMoney(value) {
+    const cents = toCents(value);
+    return cents === null ? null : centsToNumber(cents);
 }
 
 function buildDateRange(from, to, endExclusive) {
@@ -20,17 +28,71 @@ const REPORT_EXPORT_MAX_ROWS = 10000;
 //create sale records
 const createSale = async(req,res)=>{
     const {customerId, items,payment,credit, requestId} = req.body || {};
-    const connection = await db.getConnection();
     const normalizedRequestId = typeof requestId === 'string' ? requestId.trim() : '';
+    let connection = null;
 
     try{
         if (!normalizedRequestId) {
             return res.status(400).json({ message: 'requestId is required' });
         }
+        const customerKey = toIntegerId(customerId);
+        if (customerKey === null) {
+            return res.status(400).json({ message: 'customerId is required' });
+        }
         if (!Array.isArray(items) || items.length === 0) {
             return res.status(400).json({ message: 'At least one sale item is required' });
         }
 
+        const paymentType = payment?.salePaymentType;
+        if (!isPaymentType(paymentType)) {
+            return res.status(400).json({ message: 'A valid payment type is required' });
+        }
+
+        // Price the basket in cents before touching the database, so an invalid
+        // line rejects the whole request without opening a transaction.
+        const lineItems = [];
+        let totalCents = 0;
+        for (const item of items) {
+            const quantity = Number(item.quantity);
+            const priceCents = toCents(item.salePrice);
+            if (!isPositiveInteger(quantity) || priceCents === null) {
+                return res.status(400).json({ message: 'Invalid sale item quantity or price' });
+            }
+            const lineCents = priceCents * quantity;
+            if (!Number.isSafeInteger(lineCents)) {
+                return res.status(400).json({ message: 'Sale total is too large' });
+            }
+            totalCents += lineCents;
+            lineItems.push({ productId: item.productId, quantity, priceCents });
+        }
+        if (totalCents > MAX_AMOUNT_CENTS) {
+            return res.status(400).json({ message: 'Sale total is too large' });
+        }
+
+        const paidCents = toCents(payment?.salePaymentAmount);
+        if (paidCents === null) {
+            return res.status(400).json({ message: 'A paid amount is required' });
+        }
+        if (paidCents > totalCents) {
+            return res.status(400).json({ message: 'Paid amount cannot exceed the sale total' });
+        }
+        if (paymentType !== 'credit' && paidCents !== totalCents) {
+            return res.status(400).json({ message: 'Paid amount must equal the sale total' });
+        }
+
+        // Credit is derived on the server: never trust a client-supplied amount.
+        let creditCents = 0;
+        if (paymentType === 'credit') {
+            if (customerKey === 0) {
+                return res.status(400).json({ message: 'A walk-in customer cannot buy on credit' });
+            }
+            if (!isIsoDate(credit?.saleCreditDueDate)) {
+                return res.status(400).json({ message: 'A credit sale needs a due date' });
+            }
+            creditCents = totalCents - paidCents;
+        }
+
+        connection = await db.getConnection();
         await connection.beginTransaction();
 
         const [existingSales] = await connection.query(
@@ -42,7 +104,7 @@ const createSale = async(req,res)=>{
             return res.status(200).json({
                 message: 'Sale already recorded',
                 saleId: existingSales[0].saleId,
-                saleTotalAmount: toMoney(existingSales[0].saleTotalAmount),
+                saleTotalAmount: readMoney(existingSales[0].saleTotalAmount),
                 requestId: normalizedRequestId,
                 idempotent: true,
             });
@@ -50,66 +112,51 @@ const createSale = async(req,res)=>{
 
         const [saleResult] = await connection.query(
             'INSERT INTO sale (saleTotalAmount,customerId,requestId) VALUES (?,?,?)',
-            [0, customerId, normalizedRequestId]
+            [0, customerKey, normalizedRequestId]
         );
 
         const saleId = saleResult.insertId;
 
-        let totalAmount = 0;
-
-        for(const item of items){
-            const quantity = Number(item.quantity);
-            const salePrice = toMoney(item.salePrice);
-            if (!Number.isInteger(quantity) || quantity <= 0 || salePrice === null || salePrice < 0) {
-                await connection.rollback();
-                return res.status(400).json({ message: 'Invalid sale item quantity or price' });
-            }
-
-            const itemTotal = toMoney(salePrice * quantity);
-            totalAmount = toMoney(totalAmount + itemTotal);
-
+        for(const line of lineItems){
             const [stockResult] = await connection.query(
                 `UPDATE product
                  SET productQuantity = productQuantity - ?
                  WHERE productId = ?
                    AND productQuantity >= ?`,
-                [quantity, item.productId, quantity]
+                [line.quantity, line.productId, line.quantity]
             );
 
             if (!stockResult || stockResult.affectedRows !== 1) {
                 await connection.rollback();
-                return res.status(409).json({ message: `Insufficient stock for product ${item.productId}` });
+                return res.status(409).json({ message: `Insufficient stock for product ${line.productId}` });
             }
 
             await connection.query(
-                'UPDATE product SET isActive = IF(productQuantity <= 0, 0, 1) WHERE productId = ?',
-                [item.productId]
-            );
-
-            await connection.query(
                 'INSERT INTO sale_item(salePrice,quantity,productId,saleId) VALUES (?,?,?,?)',
-                [salePrice, quantity, item.productId, saleId]
+                [centsToAmount(line.priceCents), line.quantity, line.productId, saleId]
             );
         }
 
         await connection.query(
-            'UPDATE sale SET saleTotalAmount = ? WHERE saleId = ?',[totalAmount,saleId]
+            'UPDATE sale SET saleTotalAmount = ? WHERE saleId = ?',[centsToAmount(totalCents),saleId]
         );
         await connection.query(
             'INSERT INTO sale_payment(salePaymentType,salePaymentAmount,saleId) VALUES(?,?,?)',
-            [payment.salePaymentType,payment.salePaymentAmount,saleId]
+            [paymentType,centsToAmount(paidCents),saleId]
         );
-        //insert Sale Credit
-        if (payment.salePaymentType === 'credit') {
+        // A credit row only exists when money is actually owed.
+        if (paymentType === 'credit' && creditCents > 0) {
             await connection.query(
-            'INSERT INTO sale_credit(saleCreditAmount, saleCreditDueDate, saleId, customerId) VALUES (?,?,?,?)',
-            [credit.saleCreditAmount, credit.saleCreditDueDate, saleId, customerId]
+            'INSERT INTO sale_credit(saleCreditAmount, saleCreditOriginalAmount, saleCreditDueDate, saleId, customerId) VALUES (?,?,?,?,?)',
+            [centsToAmount(creditCents), centsToAmount(totalCents), credit.saleCreditDueDate, saleId, customerKey]
         );
         }
         await connection.commit();
-        res.status(201).json({message:"Sale have been recorded successfully",saleId, saleTotalAmount: totalAmount, requestId: normalizedRequestId, idempotent: false})
+        res.status(201).json({message:"Sale have been recorded successfully",saleId, saleTotalAmount: centsToNumber(totalCents), saleCreditAmount: centsToNumber(creditCents), requestId: normalizedRequestId, idempotent: false})
     }catch(error){
-        try { await connection.rollback(); } catch (_) {}
+        if (connection) {
+            try { await connection.rollback(); } catch (_) {}
+        }
         if (error && (error.code === 'ER_DUP_ENTRY' || error.errno === 1062) && normalizedRequestId) {
             try {
                 const [rows] = await db.query('SELECT saleId, saleTotalAmount FROM sale WHERE requestId = ? LIMIT 1', [normalizedRequestId]);
@@ -117,7 +164,7 @@ const createSale = async(req,res)=>{
                     return res.status(200).json({
                         message: 'Sale already recorded',
                         saleId: rows[0].saleId,
-                        saleTotalAmount: toMoney(rows[0].saleTotalAmount),
+                        saleTotalAmount: readMoney(rows[0].saleTotalAmount),
                         requestId: normalizedRequestId,
                         idempotent: true,
                     });
@@ -126,7 +173,7 @@ const createSale = async(req,res)=>{
         }
         return serverError(res, error, 'salesControllers');
     }finally{
-        connection.release();
+        if (connection) connection.release();
     }
 };
 
@@ -140,9 +187,12 @@ const getAllSale = async(req,res)=>{
                 TIME_FORMAT(s.saleDate,'%H:%i:%s') AS saleTime,
                 s.saleTotalAmount, 
                 s.customerId,
+                c.customerName,
                 sp.salePaymentType
             FROM sale s
-            LEFT JOIN sale_payment sp ON s.saleId = sp.saleId`
+            LEFT JOIN customer c ON s.customerId = c.customerId
+            LEFT JOIN sale_payment sp ON s.saleId = sp.saleId
+            ORDER BY s.saleId DESC`
         );
 
     res.status(200).json(rows);
