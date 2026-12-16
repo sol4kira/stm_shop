@@ -103,6 +103,8 @@ test('no controller returns error.message to clients and DB TLS verification is 
     assert.ok(!source.includes('error: error.message'), `${file} leaks error.message`);
     assert.ok(!source.includes('error:error.message'), `${file} leaks error.message`);
   }
-  const dbSource = fs.readFileSync('Src/Config/db.js', 'utf8');
-  assert.ok(!dbSource.includes('rejectUnauthorized: false'));
+  for (const dbFile of ['Src/Config/db.js', 'Src/Config/dbConfig.js']) {
+    const dbSource = fs.readFileSync(dbFile, 'utf8');
+    assert.ok(!dbSource.includes('rejectUnauthorized: false'), dbFile);
+  }
 });
