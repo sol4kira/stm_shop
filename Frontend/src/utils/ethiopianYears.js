@@ -15,8 +15,6 @@ const GREGORIAN_MONTHS = [
   "Nov",
   "Dec",
 ];
-const DEFAULT_YEAR_LOOKBACK = 30;
-
 const pad = (value) => String(value).padStart(2, "0");
 
 function toDateKey({ year, month, day }) {
@@ -25,6 +23,14 @@ function toDateKey({ year, month, day }) {
 
 function localDateKey(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function parseDateKey(dateKey) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) return null;
+
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 function formatGregorianDate(dateKey) {
@@ -76,17 +82,35 @@ function shiftDateKey(dateKey, amount) {
   });
 }
 
-export function getCompletedEthiopianYears(today = new Date(), lookback = DEFAULT_YEAR_LOOKBACK) {
-  const currentYear = getEthiopianToday(today).year;
+function clampRangeToToday(range, todayKey) {
+  const isRunning = range.startDate <= todayKey && todayKey < range.endDateExclusive;
+  if (!isRunning) return range;
+
+  const endDateExclusive = shiftDateKey(todayKey, 1);
+  return {
+    ...range,
+    endDate: endDateExclusive,
+    endDateExclusive,
+    endDateInclusive: todayKey,
+    label: `${range.ethiopianYear} (${formatGregorianDate(range.startDate)} - ${formatGregorianDate(todayKey)} GC)`,
+  };
+}
+
+/**
+ * Builds the Ethiopian year choices from the shop's first transaction through
+ * the current year, with the running year ending at today rather than at the
+ * next Ethiopian new year.
+ */
+export function getEthiopianYearOptions(earliestDateKey, today = new Date()) {
   const todayKey = localDateKey(today);
-  const count = Math.max(1, Number(lookback) || DEFAULT_YEAR_LOOKBACK);
+  const currentYear = getEthiopianToday(today).year;
+  const earliestDate = typeof earliestDateKey === "string" ? parseDateKey(earliestDateKey) : null;
+  const earliestYear = earliestDate ? getEthiopianToday(earliestDate).year : currentYear;
+  const firstYear = Math.min(earliestYear, currentYear);
   const years = [];
 
-  for (let ethiopianYear = currentYear; ethiopianYear > currentYear - count; ethiopianYear -= 1) {
-    const range = getEthiopianYearRange(ethiopianYear);
-    if (range.endDateExclusive <= todayKey) {
-      years.push(range);
-    }
+  for (let ethiopianYear = currentYear; ethiopianYear >= firstYear; ethiopianYear -= 1) {
+    years.push(clampRangeToToday(getEthiopianYearRange(ethiopianYear), todayKey));
   }
 
   return years;

@@ -14,6 +14,7 @@ const saleRoute = require('./Routes/saleRoutes.js');
 const purchaseRoute = require('./Routes/purchaseRoute.js');
 const purchaseCreditRoute = require('./Routes/purchaseCreditRouter.js');
 const saleCreditRoute = require('./Routes/saleCreditRouter.js');
+const reportRoute = require('./Routes/reportRoute.js');
 const { requireAuth, requireCsrf } = require('./Middleware/auth.js');
 
 function getAllowedOrigins() {
@@ -94,6 +95,7 @@ function createApp() {
   app.use('/api/purchase', purchaseRoute);
   app.use('/api/purchase-credit', purchaseCreditRoute);
   app.use('/api/sale-credit', saleCreditRoute);
+  app.use('/api/reports', reportRoute);
 
   app.use('/api', (req, res) => {
     res.status(404).json({ message: 'Not found' });

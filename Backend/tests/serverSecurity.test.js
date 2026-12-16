@@ -15,6 +15,7 @@ const PROTECTED_PATHS = [
   '/api/purchase',
   '/api/purchase-credit',
   '/api/sale-credit',
+  '/api/reports/data-range',
 ];
 
 test('every business API route requires authentication and health stays public', async () => {

@@ -1,4 +1,4 @@
-﻿import { useMemo, useRef, useState } from "react";
+﻿import { useEffect, useMemo, useRef, useState } from "react";
 import report from "./report.module.css";
 import {
   ShoppingBag,
@@ -15,7 +15,7 @@ import "@mantine/dates/styles.css";
 import { FaTimes } from "react-icons/fa";
 import * as XLSX from "xlsx";
 import { API_URL, apiFetch } from "../../client";
-import { getCompletedEthiopianYears } from "../utils/ethiopianYears";
+import { getEthiopianYearOptions } from "../utils/ethiopianYears";
 import { getReportDateRange } from "../utils/reportDates";
 import { formatMoney } from "../utils/money";
 import toast from "react-hot-toast";
@@ -89,7 +89,11 @@ function MetricCard({ icon: Icon, label, value, meta, primary = false, onClick, 
 
 function Report() {
   const initialRange = useMemo(() => getReportDateRange("today"), []);
-  const completedYears = useMemo(() => getCompletedEthiopianYears(new Date()), []);
+  const [earliestTransactionDate, setEarliestTransactionDate] = useState(null);
+  const ethiopianYears = useMemo(
+    () => getEthiopianYearOptions(earliestTransactionDate, new Date()),
+    [earliestTransactionDate]
+  );
   const [purchaseSummary, setPurchaseSummary] = useState({});
   const [salesSummary, setSalesSummary] = useState({});
   const [fromDate, setFromDate] = useState(null);
@@ -113,7 +117,7 @@ function Report() {
   const [showYearInput, setShowYearInput] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [selectedEcYear, setSelectedEcYear] = useState(
-    completedYears[0] ? String(completedYears[0].ethiopianYear) : ""
+    ethiopianYears[0] ? String(ethiopianYears[0].ethiopianYear) : ""
   );
   const [customerCredit, setCustomerCredit] = useState({});
   const [activeFilter, setActiveFilter] = useState("today");
@@ -128,6 +132,38 @@ function Report() {
   const detailRequestRef = useRef(0);
   const rangeRequestRef = useRef(0);
   const compareRequestRef = useRef(0);
+
+  // Start the year list at the shop's first saved transaction. Until this
+  // loads (or if it fails) the list falls back to the current year only.
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadDataRange = async () => {
+      try {
+        const data = await fetchJson(`${API_URL}/api/reports/data-range`);
+        if (!cancelled && typeof data?.earliestDate === "string") {
+          setEarliestTransactionDate(data.earliestDate);
+        }
+      } catch {
+        // Keep the current-year fallback.
+      }
+    };
+
+    loadDataRange();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Fall back to the first option if the stored selection is out of range.
+  const selectedYearValue = ethiopianYears.some(
+    (year) => String(year.ethiopianYear) === String(selectedEcYear)
+  )
+    ? selectedEcYear
+    : ethiopianYears[0]
+      ? String(ethiopianYears[0].ethiopianYear)
+      : "";
 
   const noModelData = !modalData.rows || modalData.rows.length === 0;
 
@@ -218,8 +254,8 @@ function Report() {
   };
 
   const applyEthiopianYear = () => {
-    const selected = completedYears.find(
-      (year) => String(year.ethiopianYear) === String(selectedEcYear)
+    const selected = ethiopianYears.find(
+      (year) => String(year.ethiopianYear) === String(selectedYearValue)
     );
     if (!selected) return;
     setActiveFilter("ethiopianYear");
@@ -476,12 +512,12 @@ function Report() {
             <div className={report.expandSection}>
               <select
                 className={report.selectInput}
-                value={selectedEcYear}
+                value={selectedYearValue}
                 onChange={(event) => setSelectedEcYear(event.target.value)}
                 aria-label="Select Ethiopian year"
               >
-                {completedYears.length === 0 && <option value="">No completed year yet</option>}
-                {completedYears.map((year) => (
+                {ethiopianYears.length === 0 && <option value="">No data yet</option>}
+                {ethiopianYears.map((year) => (
                   <option key={year.ethiopianYear} value={year.ethiopianYear}>
                     {year.label}
                   </option>
@@ -491,7 +527,7 @@ function Report() {
                 type="button"
                 className={report.primaryButton}
                 onClick={applyEthiopianYear}
-                disabled={!selectedEcYear}
+                disabled={!selectedYearValue}
               >
                 Apply
               </button>

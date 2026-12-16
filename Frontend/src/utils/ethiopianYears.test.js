@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   formatEthiopianDate,
-  getCompletedEthiopianYears,
+  getEthiopianYearOptions,
   getEthiopianYearRange,
 } from "./ethiopianYears.js";
 
@@ -22,12 +22,23 @@ test("getEthiopianYearRange derives leap-transition boundaries without a lookup 
   assert.equal(range.endDateInclusive, "2024-09-10");
 });
 
-test("getCompletedEthiopianYears excludes the Ethiopian year that is still running", () => {
-  const completed = getCompletedEthiopianYears(new Date(2026, 8, 11));
+test("getEthiopianYearOptions includes the running year capped at today", () => {
+  const options = getEthiopianYearOptions(null, new Date(2026, 11, 16));
 
-  assert.ok(completed.length > 0);
-  assert.equal(completed[0].ethiopianYear, 2018);
-  assert.ok(completed.every((year) => year.ethiopianYear < 2019));
+  assert.equal(options[0].ethiopianYear, 2019);
+  assert.equal(options[0].startDate, "2026-09-11");
+  assert.equal(options[0].endDateInclusive, "2026-12-16");
+  assert.equal(options[0].endDateExclusive, "2026-12-17");
+});
+
+test("getEthiopianYearOptions starts at the year of the earliest transaction", () => {
+  const options = getEthiopianYearOptions("2025-09-11", new Date(2026, 11, 16));
+
+  assert.deepEqual(
+    options.map((year) => year.ethiopianYear),
+    [2019, 2018]
+  );
+  assert.equal(options[1].endDateInclusive, "2026-09-10");
 });
 
 test("formatEthiopianDate renders a capitalized weekday, Ethiopian day, and Ethiopian year", () => {
