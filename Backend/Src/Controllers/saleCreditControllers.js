@@ -1,6 +1,17 @@
 ﻿const db =require('../Config/db');
 const { serverError } = require('../Utils/http.js');
 
+function parsePagination(query, { defaultLimit = 10, maxLimit = 100 } = {}) {
+    const rawPage = Number(query?.page);
+    const page = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+    const rawLimit = Number(query?.limit);
+    const limit = Number.isInteger(rawLimit) && rawLimit > 0
+        ? Math.min(rawLimit, maxLimit)
+        : defaultLimit;
+    return { page, limit, offset: (page - 1) * limit };
+}
+
+
 function toMoney(value) {
     const num = Number(value);
     if (!Number.isFinite(num)) return null;
@@ -14,10 +25,14 @@ const  getSaleCredit = async(req,res)=>{
         const [rows] = await db.query(
             `SELECT saleCreditId,
                 saleCreditAmount,
+                saleCreditOriginalAmount,
+                (saleCreditOriginalAmount - saleCreditAmount) AS saleCreditPaidAmount,
+                DATE_FORMAT(saleCreditDueDate, '%Y-%m-%d') AS saleCreditDueDate,
                 DATE_FORMAT(saleCreditDueDate, '%Y-%m-%d') AS saleDate,
                 saleId,
                 customerId
-            FROM sale_credit`
+            FROM sale_credit
+            ORDER BY saleCreditDueDate ASC`
         );
 
         res.status(200).json(rows);
@@ -34,16 +49,19 @@ const getSaleCreditById = async(req, res)=>{
         const [rows] = await db.query(
             `SELECT saleCreditId,
                 saleCreditAmount,
+                saleCreditOriginalAmount,
+                (saleCreditOriginalAmount - saleCreditAmount) AS saleCreditPaidAmount,
+                DATE_FORMAT(saleCreditDueDate, '%Y-%m-%d') AS saleCreditDueDate,
                 DATE_FORMAT(saleCreditDueDate, '%Y-%m-%d') AS saleCreditDate,
                 saleId,
                 customerId
-            FROM sale_credit WHERE saleCreditId =?`,[id]
+            FROM sale_credit WHERE saleCreditId = ?`,[id]
         );
         if(rows.length === 0){
-            return res.status(404).json({message:'Sale Credit not found.'});
+            return res.status(404).json({message:'Sale credit not found'});
         }
 
-        res.status(200).json({rows});
+        res.status(200).json(rows[0]);
     }catch(error){
         return serverError(res, error, 'saleCreditControllers');
     }
@@ -55,19 +73,23 @@ const getSaleCreditByCustomerId = async(req, res)=>{
 
     try{
         const [rows] = await db.query(
-            `SELECT 
+            `SELECT
                 saleCreditId,
                 saleCreditAmount,
+                saleCreditOriginalAmount,
+                (saleCreditOriginalAmount - saleCreditAmount) AS saleCreditPaidAmount,
+                DATE_FORMAT(saleCreditDueDate, '%Y-%m-%d') AS saleCreditDueDate,
                 DATE_FORMAT(saleCreditDueDate, '%Y-%m-%d') AS saleCreditDate,
                 saleId,
                 customerId
-            FROM sale_credit WHERE customerId=?`,[customerId]
+            FROM sale_credit WHERE customerId = ?
+            ORDER BY saleCreditDueDate ASC`,[customerId]
         );
         if(rows.length === 0){
-            return res.status(404).json({message:'sale Credit not found.'});
+            return res.status(404).json({message:'Sale credit not found'});
         }
 
-        res.status(200).json({rows});
+        res.status(200).json(rows);
     }catch(error){
         return serverError(res, error, 'saleCreditControllers');
     }
@@ -214,7 +236,8 @@ const getDashboardCustomerCredit = async (req, res) => {
             FROM sale_credit sc
             JOIN customer c ON sc.customerId = c.customerId
             WHERE sc.saleCreditAmount > 0
-            ORDER BY sc.saleCreditDueDate ASC`
+            ORDER BY sc.saleCreditDueDate ASC
+            LIMIT 5`
         );
         res.status(200).json(credit);
     } catch (error) {
@@ -229,7 +252,7 @@ const getCustomerCreditReportSummary = async (req,res) =>{
         `SELECT COALESCE(SUM(saleCreditAmount),0) AS totalOwed,
             COUNT(*) AS totalCount
          FROM sale_credit
-         where saleCreditAmount >   0  
+         WHERE saleCreditAmount > 0
         `);
         res.status(200).json(result[0]);
     }catch(error){
@@ -239,29 +262,34 @@ const getCustomerCreditReportSummary = async (req,res) =>{
 
 // customer credit report
 const getCustomerCreditsReportDetails = async (req,res) =>{
-    const{page=1,limit=10}=req.query;
-    const offset = (page-1)*limit;
+    const { page, limit, offset } = parsePagination(req.query);
     try{
         const [credit] = await db.query(
-            `SELECT c.customerName,sc.saleCreditAmount,sc.saleCreditDueDate,sc.saleId
+            `SELECT c.customerName,
+                    sc.saleCreditAmount,
+                    sc.saleCreditOriginalAmount,
+                    (sc.saleCreditOriginalAmount - sc.saleCreditAmount) AS saleCreditPaidAmount,
+                    DATE_FORMAT(sc.saleCreditDueDate, '%Y-%m-%d') AS saleCreditDueDate,
+                    sc.saleId
             FROM sale_credit sc
             JOIN customer c ON sc.customerId = c.customerId
             WHERE sc.saleCreditAmount > 0
             ORDER BY sc.saleCreditDueDate ASC
             LIMIT ? OFFSET ?`,
-            [Number(limit),Number(offset)]
+            [limit, offset]
         );
         const [countResult] = await db.query(
             `SELECT COUNT(*) AS totalRows
              FROM sale_credit
              WHERE saleCreditAmount > 0`
         );
+        const totalRows = Number(countResult[0]?.totalRows || 0);
 
         res.status(200).json({
             rows: credit,
-            totalRows: countResult[0].totalRows,
-            totalPages: Math.ceil(countResult[0].totalRows / limit),
-            currentPage: Number(page)
+            totalRows,
+            totalPages: Math.ceil(totalRows / limit),
+            currentPage: page
         });
     }catch(error){
         return serverError(res, error, 'saleCreditControllers');

@@ -18,6 +18,7 @@ const saleCreditRoute = require('./Routes/saleCreditRouter.js');
 const reportRoute = require('./Routes/reportRoute.js');
 const { requireAuth, requireCsrf } = require('./Middleware/auth.js');
 const { validateEnv } = require('./Config/env.js');
+const defaultDb = require('./Config/db.js');
 
 const DEFAULT_WRITE_RATE_LIMIT = 120;
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -33,7 +34,7 @@ function getAllowedOrigins() {
   return ['http://localhost:5173', 'http://127.0.0.1:5173'];
 }
 
-function createApp({ writeRateLimit = DEFAULT_WRITE_RATE_LIMIT } = {}) {
+function createApp({ writeRateLimit = DEFAULT_WRITE_RATE_LIMIT, db = defaultDb } = {}) {
   const app = express();
 
   app.disable('x-powered-by');
@@ -107,8 +108,16 @@ function createApp({ writeRateLimit = DEFAULT_WRITE_RATE_LIMIT } = {}) {
   });
   app.use('/api/auth/login', loginLimiter);
 
-  app.get('/api/health', (req, res) => {
-    res.status(200).send('OK');
+  // Readiness, not just liveness: a database outage must report unhealthy so
+  // an uptime monitor can alert before the cashier hits a broken screen.
+  app.get('/api/health', async (req, res) => {
+    try {
+      await db.query('SELECT 1');
+      res.status(200).send('OK');
+    } catch (error) {
+      console.error(`[health] database check failed (requestId=${req.requestId}):`, error);
+      res.status(503).json({ message: 'Service unavailable' });
+    }
   });
 
   app.use('/api/auth', authRoute);
@@ -156,7 +165,7 @@ if (require.main === module) {
   }
 
   const PORT = process.env.PORT || 3000;
-  app.listen(PORT, () => {
+  app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on port ${PORT}`);
   });
 }

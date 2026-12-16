@@ -1,6 +1,17 @@
 ﻿const db =require('../Config/db');
 const { serverError } = require('../Utils/http.js');
 
+function parsePagination(query, { defaultLimit = 10, maxLimit = 100 } = {}) {
+    const rawPage = Number(query?.page);
+    const page = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+    const rawLimit = Number(query?.limit);
+    const limit = Number.isInteger(rawLimit) && rawLimit > 0
+        ? Math.min(rawLimit, maxLimit)
+        : defaultLimit;
+    return { page, limit, offset: (page - 1) * limit };
+}
+
+
 function toMoney(value) {
     const num = Number(value);
     if (!Number.isFinite(num)) return null;
@@ -14,10 +25,14 @@ const  getPurchaseCredit = async(req,res)=>{
         const [rows] = await db.query(
             `SELECT purchaseCreditId,
                 purchaseCreditAmount,
+                purchaseCreditOriginalAmount,
+                (purchaseCreditOriginalAmount - purchaseCreditAmount) AS purchaseCreditPaidAmount,
+                DATE_FORMAT(purchaseCreditDueDate, '%Y-%m-%d') AS purchaseCreditDueDate,
                 DATE_FORMAT(purchaseCreditDueDate, '%Y-%m-%d') AS purchaseDate,
                 purchaseId,
                 supplierId
-            FROM purchase_credit`
+            FROM purchase_credit
+            ORDER BY purchaseCreditDueDate ASC`
         );
         res.status(200).json(rows);
     }catch(error){
@@ -33,16 +48,19 @@ const getPurchaseCreditById = async(req, res)=>{
         const [rows] = await db.query(
             `SELECT purchaseCreditId,
                 purchaseCreditAmount,
+                purchaseCreditOriginalAmount,
+                (purchaseCreditOriginalAmount - purchaseCreditAmount) AS purchaseCreditPaidAmount,
+                DATE_FORMAT(purchaseCreditDueDate, '%Y-%m-%d') AS purchaseCreditDueDate,
                 DATE_FORMAT(purchaseCreditDueDate, '%Y-%m-%d') AS purchaseCreditDate,
                 purchaseId,
                 supplierId
-            FROM purchase_credit WHERE purchaseCreditId =?`,[id]
+            FROM purchase_credit WHERE purchaseCreditId = ?`,[id]
         );
         if(rows.length === 0){
-            return res.status(404).json({message:'Purchase Credit not found.'});
+            return res.status(404).json({message:'Purchase credit not found'});
         }
 
-        res.status(200).json({rows});
+        res.status(200).json(rows[0]);
     }catch(error){
         return serverError(res, error, 'purchaseCreditControllers');
     }
@@ -54,19 +72,23 @@ const getPurchaseCreditBySupplierId = async(req, res)=>{
 
     try{
         const [rows] = await db.query(
-            `SELECT 
+            `SELECT
                 purchaseCreditId,
                 purchaseCreditAmount,
+                purchaseCreditOriginalAmount,
+                (purchaseCreditOriginalAmount - purchaseCreditAmount) AS purchaseCreditPaidAmount,
+                DATE_FORMAT(purchaseCreditDueDate, '%Y-%m-%d') AS purchaseCreditDueDate,
                 DATE_FORMAT(purchaseCreditDueDate, '%Y-%m-%d') AS purchaseCreditDate,
                 purchaseId,
                 supplierId
-            FROM purchase_credit WHERE supplierId=?`,[supplierId]
+            FROM purchase_credit WHERE supplierId = ?
+            ORDER BY purchaseCreditDueDate ASC`,[supplierId]
         );
         if(rows.length === 0){
-            return res.status(404).json({message:'Purchase Credit not found.'});
+            return res.status(404).json({message:'Purchase credit not found'});
         }
 
-        res.status(200).json({rows});
+        res.status(200).json(rows);
     }catch(error){
         return serverError(res, error, 'purchaseCreditControllers');
     }
@@ -211,7 +233,8 @@ const getDashboardSupplierCredit = async (req, res) => {
             FROM purchase_credit pc
             JOIN supplier s ON pc.supplierId = s.supplierId
             WHERE pc.purchaseCreditAmount > 0
-            ORDER BY pc.purchaseCreditDueDate ASC`
+            ORDER BY pc.purchaseCreditDueDate ASC
+            LIMIT 5`
         );
         res.status(200).json(credit);
     } catch (error) {

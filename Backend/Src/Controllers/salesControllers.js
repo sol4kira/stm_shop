@@ -15,15 +15,23 @@ function readMoney(value) {
     return cents === null ? null : centsToNumber(cents);
 }
 
+// Validates a half-open date window. `endExclusive` wins when present;
+// otherwise `to` is treated as an inclusive day. Returns null when invalid so
+// the controller can answer 400 before querying. The filter never wraps the
+// column in a function, so the date index is usable.
 function buildDateRange(from, to, endExclusive) {
-    if (endExclusive) {
+    if (!isIsoDate(from)) return null;
+    if (endExclusive !== undefined && endExclusive !== null && endExclusive !== '') {
+        if (!isIsoDate(endExclusive)) return null;
         return { clause: 'saleDate >= ? AND saleDate < ?', params: [from, endExclusive] };
     }
+    if (!isIsoDate(to)) return null;
     return { clause: 'saleDate >= ? AND saleDate < DATE_ADD(?, INTERVAL 1 DAY)', params: [from, to] };
 }
 
-// Exports request the full range in one call; cap high enough to include every row.
-const REPORT_EXPORT_MAX_ROWS = 10000;
+// One page of report details is capped; exports page through with this size.
+const REPORT_PAGE_MAX = 500;
+const REPORT_INVALID_RANGE = 'A valid from date and to date (or endExclusive) are required';
 
 //create sale records
 const createSale = async(req,res)=>{
@@ -177,21 +185,22 @@ const createSale = async(req,res)=>{
     }
 };
 
-//Get all sales
+//Get all sales. Payment type comes from a scalar subquery so a sale with
+// split payment rows still appears once.
 const getAllSale = async(req,res)=>{
-
     try{
         const [rows] = await db.query(
             `SELECT s.saleId,
                 DATE_FORMAT(s.saleDate,'%Y-%m-%d') AS saleDate,
                 TIME_FORMAT(s.saleDate,'%H:%i:%s') AS saleTime,
-                s.saleTotalAmount, 
+                s.saleTotalAmount,
                 s.customerId,
                 c.customerName,
-                sp.salePaymentType
+                (SELECT sp.salePaymentType FROM sale_payment sp
+                 WHERE sp.saleId = s.saleId
+                 ORDER BY sp.salePaymentId ASC LIMIT 1) AS salePaymentType
             FROM sale s
             LEFT JOIN customer c ON s.customerId = c.customerId
-            LEFT JOIN sale_payment sp ON s.saleId = sp.saleId
             ORDER BY s.saleId DESC`
         );
 
@@ -243,7 +252,8 @@ const getDashboardSalesTotal = async (req, res) => {
         const [result] = await db.query(
             `SELECT COALESCE(SUM(saleTotalAmount), 0) AS todaysSalesTotal
             FROM sale
-            WHERE DATE(saleDate) = CURDATE()`
+            WHERE saleDate >= CURDATE()
+              AND saleDate < DATE_ADD(CURDATE(), INTERVAL 1 DAY)`
         );
         res.status(200).json(result[0]);
     } catch (error) {
@@ -254,8 +264,11 @@ const getDashboardSalesTotal = async (req, res) => {
 // Sales report summary
 const getSalesSummary = async (req, res) => {
     const { from, to, endExclusive } = req.query;
+    const range = buildDateRange(from, to, endExclusive);
+    if (!range) {
+        return res.status(400).json({ message: REPORT_INVALID_RANGE });
+    }
     try {
-        const range = buildDateRange(from, to, endExclusive);
         const [result] = await db.query(
             `SELECT COALESCE(SUM(saleTotalAmount), 0) AS totalAmount,
                     COUNT(*) AS totalCount
@@ -272,16 +285,22 @@ const getSalesSummary = async (req, res) => {
 //Sales report detail
 const getSalesDetails = async (req, res) => {
     const { from, to, endExclusive, page = 1, limit = 10 } = req.query;
-    const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), REPORT_EXPORT_MAX_ROWS);
-    const safePage = Math.max(Number(page) || 1, 1);
+    const range = buildDateRange(from, to, endExclusive);
+    if (!range) {
+        return res.status(400).json({ message: REPORT_INVALID_RANGE });
+    }
+    const safeLimit = Math.min(Math.max(Math.trunc(Number(limit)) || 10, 1), REPORT_PAGE_MAX);
+    const safePage = Math.max(Math.trunc(Number(page)) || 1, 1);
     const offset = (safePage - 1) * safeLimit;
     try {
-        const range = buildDateRange(from, to, endExclusive);
         const [rows] = await db.query(
-            `SELECT s.saleId, s.saleTotalAmount, s.saleDate,ss.salePaymentType, c.customerName
+            `SELECT s.saleId, s.saleTotalAmount, s.saleDate,
+                    (SELECT ss.salePaymentType FROM sale_payment ss
+                     WHERE ss.saleId = s.saleId
+                     ORDER BY ss.salePaymentId ASC LIMIT 1) AS salePaymentType,
+                    c.customerName
              FROM sale s
-             LEFT JOIN sale_payment ss on s.saleId = ss.saleId
-             LEFT JOIN customer as c on s.customerId = c.customerId
+             LEFT JOIN customer AS c ON s.customerId = c.customerId
              WHERE ${range.clause}
              ORDER BY saleDate DESC
              LIMIT ? OFFSET ?

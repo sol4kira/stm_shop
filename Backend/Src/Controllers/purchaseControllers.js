@@ -15,15 +15,23 @@ function readMoney(value) {
     return cents === null ? null : centsToNumber(cents);
 }
 
+// Validates a half-open date window. `endExclusive` wins when present;
+// otherwise `to` is treated as an inclusive day. Returns null when invalid so
+// the controller can answer 400 before querying. The filter never wraps the
+// column in a function, so the date index is usable.
 function buildDateRange(from, to, endExclusive) {
-    if (endExclusive) {
+    if (!isIsoDate(from)) return null;
+    if (endExclusive !== undefined && endExclusive !== null && endExclusive !== '') {
+        if (!isIsoDate(endExclusive)) return null;
         return { clause: 'purchaseDate >= ? AND purchaseDate < ?', params: [from, endExclusive] };
     }
+    if (!isIsoDate(to)) return null;
     return { clause: 'purchaseDate >= ? AND purchaseDate < DATE_ADD(?, INTERVAL 1 DAY)', params: [from, to] };
 }
 
-// Exports request the full range in one call; cap high enough to include every row.
-const REPORT_EXPORT_MAX_ROWS = 10000;
+// One page of report details is capped; exports page through with this size.
+const REPORT_PAGE_MAX = 500;
+const REPORT_INVALID_RANGE = 'A valid from date and to date (or endExclusive) are required';
 
 //Create purchase record
 const createPurchase = async (req,res)=>{
@@ -170,20 +178,22 @@ const createPurchase = async (req,res)=>{
     }
 };
 
-//Get all purchase
+//Get all purchases. Payment type comes from a scalar subquery so a purchase
+// with split payment rows still appears once.
 const getAllPurchase = async(req,res)=>{
     try{
         const [rows]= await db.query(
-            `SELECT p.purchaseId ,
+            `SELECT p.purchaseId,
                 DATE_FORMAT(p.purchaseDate,'%Y-%m-%d') AS purchaseDate,
                 TIME_FORMAT(p.purchaseDate,'%H:%i:%s') AS purchaseTime,
-                p.purchaseTotalAmount, 
+                p.purchaseTotalAmount,
                 p.supplierId,
                 s.supplierName,
-                pp.purchasePaymentType
+                (SELECT pp.purchasePaymentType FROM purchase_payment pp
+                 WHERE pp.purchaseId = p.purchaseId
+                 ORDER BY pp.purchasePaymentId ASC LIMIT 1) AS purchasePaymentType
             FROM purchase p
             LEFT JOIN supplier s ON p.supplierId = s.supplierId
-            LEFT JOIN purchase_payment pp on p.purchaseId = pp.purchaseId
             ORDER BY p.purchaseId DESC`
         );
         res.status(200).json(rows);
@@ -234,7 +244,8 @@ const getDashboardPurchaseTotal = async (req, res) => {
         const [result] = await db.query(
             `SELECT COALESCE(SUM(purchaseTotalAmount), 0) AS todaysPurchaseTotal
              FROM purchase
-             WHERE DATE(purchaseDate) = CURDATE()`
+             WHERE purchaseDate >= CURDATE()
+               AND purchaseDate < DATE_ADD(CURDATE(), INTERVAL 1 DAY)`
         );
         res.status(200).json(result[0]);
     } catch (error) {
@@ -244,8 +255,11 @@ const getDashboardPurchaseTotal = async (req, res) => {
 // purchase report summary
 const getPurchaseSummary = async (req, res) => {
     const { from, to, endExclusive } = req.query;
+    const range = buildDateRange(from, to, endExclusive);
+    if (!range) {
+        return res.status(400).json({ message: REPORT_INVALID_RANGE });
+    }
     try {
-        const range = buildDateRange(from, to, endExclusive);
         const [result] = await db.query(
             `SELECT COALESCE(SUM(purchaseTotalAmount), 0) AS totalAmount,
                     COUNT(*) AS totalCount
@@ -262,16 +276,22 @@ const getPurchaseSummary = async (req, res) => {
 //purchase report detail
 const getPurchaseDetails = async (req, res) => {
     const { from, to, endExclusive, page = 1, limit = 10 } = req.query;
-    const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), REPORT_EXPORT_MAX_ROWS);
-    const safePage = Math.max(Number(page) || 1, 1);
+    const range = buildDateRange(from, to, endExclusive);
+    if (!range) {
+        return res.status(400).json({ message: REPORT_INVALID_RANGE });
+    }
+    const safeLimit = Math.min(Math.max(Math.trunc(Number(limit)) || 10, 1), REPORT_PAGE_MAX);
+    const safePage = Math.max(Math.trunc(Number(page)) || 1, 1);
     const offset = (safePage - 1) * safeLimit;
     try {
-        const range = buildDateRange(from, to, endExclusive);
         const [rows] = await db.query(
-            `SELECT p.purchaseId, p.purchaseTotalAmount, p.purchaseDate, pp.purchasePaymentType, s.supplierName
+            `SELECT p.purchaseId, p.purchaseTotalAmount, p.purchaseDate,
+                    (SELECT pp.purchasePaymentType FROM purchase_payment pp
+                     WHERE pp.purchaseId = p.purchaseId
+                     ORDER BY pp.purchasePaymentId ASC LIMIT 1) AS purchasePaymentType,
+                    s.supplierName
              FROM purchase p
-             LEFT JOIN purchase_payment pp on p.purchaseId = pp.purchaseId
-             LEFT JOIN supplier s on s.supplierId = p.supplierId
+             LEFT JOIN supplier s ON s.supplierId = p.supplierId
              WHERE ${range.clause}
              ORDER BY purchaseDate DESC
              LIMIT ? OFFSET ?

@@ -34,10 +34,48 @@ function isPaymentType(value) {
   return PAYMENT_TYPES.includes(value);
 }
 
+// Trims and checks a human-name field. Returns the trimmed string or null.
+function normalizeText(value, maxLength) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > maxLength) return null;
+  return trimmed;
+}
+
+// Accepts Ethiopian local (09xxxxxxxx / 07xxxxxxxx) and +251 / 251 forms,
+// ignoring spaces and dashes, and always stores the local 10-digit shape.
+// Returns null for anything that is not a valid phone number.
+function normalizePhone(value) {
+  if (typeof value !== 'string') return null;
+  const compact = value.replace(/[\s-]/g, '');
+  let local = compact;
+  if (/^\+251\d{9}$/.test(compact)) {
+    local = `0${compact.slice(4)}`;
+  } else if (/^251\d{9}$/.test(compact)) {
+    local = `0${compact.slice(3)}`;
+  }
+  return /^0\d{9}$/.test(local) ? local : null;
+}
+
+// Non-negative safe integer (accepts numeric strings). Used for stock counts.
+function toNonNegativeInteger(value) {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  }
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    const num = Number(value.trim());
+    return Number.isSafeInteger(num) ? num : null;
+  }
+  return null;
+}
+
 module.exports = {
   PAYMENT_TYPES,
   toIntegerId,
   isPositiveInteger,
   isIsoDate,
   isPaymentType,
+  normalizeText,
+  normalizePhone,
+  toNonNegativeInteger,
 };

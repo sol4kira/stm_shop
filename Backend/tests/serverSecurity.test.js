@@ -7,6 +7,8 @@ process.env.NODE_ENV = 'test';
 const { createApp } = require('../Src/server.js');
 const { listen, request, close } = require('./helpers/requestServer.js');
 
+const healthyDb = { query: async () => [[{ ok: 1 }]] };
+
 const PROTECTED_PATHS = [
   '/api/products',
   '/api/supplier',
@@ -19,7 +21,7 @@ const PROTECTED_PATHS = [
 ];
 
 test('every business API route requires authentication and health stays public', async () => {
-  const server = await listen(createApp());
+  const server = await listen(createApp({ db: healthyDb }));
   try {
     const health = await request(server, { path: '/api/health' });
     assert.equal(health.status, 200);
@@ -51,7 +53,7 @@ test('every business API route requires authentication and health stays public',
 });
 
 test('CORS allows only configured origins with credentials and blocks others', async () => {
-  const server = await listen(createApp());
+  const server = await listen(createApp({ db: healthyDb }));
   try {
     const allowed = await request(server, {
       path: '/api/health',
@@ -75,7 +77,7 @@ test('CORS allows only configured origins with credentials and blocks others', a
 });
 
 test('helmet headers are present and malformed JSON does not leak internals', async () => {
-  const server = await listen(createApp());
+  const server = await listen(createApp({ db: healthyDb }));
   try {
     const res = await request(server, { path: '/api/health' });
     assert.equal(res.headers['x-powered-by'], undefined);
@@ -111,7 +113,7 @@ test('no controller returns error.message to clients and DB TLS verification is 
 });
 
 test('every response carries a fresh request id and errors stay generic', async () => {
-  const server = await listen(createApp());
+  const server = await listen(createApp({ db: healthyDb }));
   try {
     const health = await request(server, { path: '/api/health' });
     assert.equal(health.status, 200);
@@ -133,7 +135,7 @@ test('every response carries a fresh request id and errors stay generic', async 
 });
 
 test('write requests are rate limited while reads are not', async () => {
-  const server = await listen(createApp({ writeRateLimit: 2 }));
+  const server = await listen(createApp({ writeRateLimit: 2, db: healthyDb }));
   try {
     const write = () =>
       request(server, {

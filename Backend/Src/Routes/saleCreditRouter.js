@@ -6,7 +6,7 @@ const{
     getSaleCreditById,
     getSaleCreditByCustomerId,
     createSaleCreditPayment,
-    getSaleCreditPayments, 
+    getSaleCreditPayments,
     getDashboardCustomerCredit,
     getCustomerCreditReportSummary,
     getCustomerCreditsReportDetails
@@ -15,6 +15,7 @@ const{
 router.get('/', getSaleCredit);
 router.get('/customer/:customerId', getSaleCreditByCustomerId);
 router.get('/sale-credit-deadline',getDashboardCustomerCredit);
+router.get('/report-details',getCustomerCreditsReportDetails);
 router.get('/report-summary',getCustomerCreditsReportDetails);
 router.get('/report-summary-total',getCustomerCreditReportSummary);
 router.get('/:id', getSaleCreditById);

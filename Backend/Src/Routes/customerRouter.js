@@ -6,14 +6,16 @@ const { getCustomer,
         getCustomerByName,
         createCustomer,
         updateCustomer,
-        deleteCustomer
+        deleteCustomer,
+        restoreCustomer
  } = require ('../Controllers/customerControllers.js')
 
 router.get('/',getCustomer);
-router.get('/:id',getCustomerById);
 router.get('/name/:name',getCustomerByName);
+router.get('/:id',getCustomerById);
 router.post('/',createCustomer);
 router.put('/:id',updateCustomer);
 router.delete('/:id',deleteCustomer);
+router.post('/:id/restore',restoreCustomer);
 
 module.exports = router;

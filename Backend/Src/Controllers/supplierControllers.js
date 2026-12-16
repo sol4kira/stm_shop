@@ -1,21 +1,33 @@
-const db = require('../Config/db')
+const db = require('../Config/db');
 const { serverError } = require('../Utils/http.js');
+const { normalizeText, normalizePhone } = require('../Utils/validate.js');
 
-//Get All Suppliers 
+function readSupplierBody(body) {
+    const supplierName = normalizeText(body?.supplierName, 120);
+    const supplierPhoneNumber = normalizePhone(body?.supplierPhoneNumber);
+    if (!supplierName || !supplierPhoneNumber) return null;
+    return { supplierName, supplierPhoneNumber };
+}
+
+function wantsArchived(req) {
+    return String(req.query?.includeArchived || '').toLowerCase() === 'true';
+}
+
+//Get All Suppliers
 const getAllSuppliers = async(req,res) => {
-
     try{
-        const[rows] = await db.query('SELECT * FROM supplier') 
-        res.status(200).json(rows)
+        const sql = wantsArchived(req)
+            ? 'SELECT * FROM supplier ORDER BY supplierId ASC'
+            : 'SELECT * FROM supplier WHERE isActive = 1 ORDER BY supplierId ASC';
+        const [rows] = await db.query(sql);
+        res.status(200).json(rows);
     }catch(error){
         return serverError(res, error, 'supplierControllers');
-
     }
 };
 
 //Get Supplier By Id
 const getSupplierById = async(req,res) => {
-    
     try{
         const {id} = req.params;
         const [rows] = await db.query(
@@ -23,7 +35,7 @@ const getSupplierById = async(req,res) => {
         );
 
         if(rows.length === 0){
-            return res.status(404).json({message:'Supplier not Found'});
+            return res.status(404).json({message:'Supplier not found'});
         }
         res.status(200).json(rows[0]);
     }catch(error){
@@ -33,17 +45,16 @@ const getSupplierById = async(req,res) => {
 
 //Get supplier by name
 const getSupplierByName = async(req,res) => {
-    
     try{
         const {name} = req.params;
         const [rows] = await db.query(
-            'SELECT * FROM supplier WHERE supplierName = ?',[name]
+            'SELECT * FROM supplier WHERE supplierName = ? AND isActive = 1',[name]
         );
 
         if(rows.length === 0){
-            return res.status(404).json({message:'Supplier not Found'});
+            return res.status(404).json({message:'Supplier not found'});
         }
-        res.status(200).json(rows);
+        res.status(200).json(rows[0]);
     }catch(error){
         return serverError(res, error, 'supplierControllers');
     }
@@ -51,67 +62,78 @@ const getSupplierByName = async(req,res) => {
 
 //Create new supplier
 const createSupplier = async(req,res)=>{
-
     try{
-        const{
-            supplierName,supplierPhoneNumber,
-        }= req.body
-
-        if(!supplierName || !supplierPhoneNumber){
-            return res.status(400).json({message:'Required filled are not filled'});
-        }
-        if(!/^\d{10}$/.test(supplierPhoneNumber)){
-            return res.status(400).json({message:"Phone Number must be 10 digits"})
+        const fields = readSupplierBody(req.body);
+        if(!fields){
+            return res.status(400).json({message:'A supplier name and a valid phone number are required'});
         }
 
-        const[result] = await db.query(
-            'INSERT INTO supplier(supplierName,supplierPhoneNumber) VALUES(?,?)',
-            [supplierName,supplierPhoneNumber]
+        const [result] = await db.query(
+            'INSERT INTO supplier (supplierName, supplierPhoneNumber) VALUES (?, ?)',
+            [fields.supplierName, fields.supplierPhoneNumber]
         );
-        res.status(201).json({message:'New supplier have been added', supplier_id: result.insertId});
+        res.status(201).json({message:'Supplier added', supplierId: result.insertId, supplier_id: result.insertId});
     }catch(error){
         return serverError(res, error, 'supplierControllers');
     }
 };
 
-//Update supplier information 
+//Update supplier information
 const updateSupplier = async(req,res)=>{
     try{
-        const{id} = req.params;
-        const {
-            supplierName,supplierPhoneNumber
-        }=req.body;
-        const [result] = await db.query(
-            'UPDATE supplier SET supplierName = ?, supplierPhoneNumber = ? WHERE supplierId=?',
-            [supplierName,supplierPhoneNumber,id]
-        );
-
-        if(result.affectedRows === 0){
-            return res.status(404).json({message:'Supplier Not found'});
+        const {id} = req.params;
+        const fields = readSupplierBody(req.body);
+        if(!fields){
+            return res.status(400).json({message:'A supplier name and a valid phone number are required'});
         }
-        res.status(200).json({message:'Supplier information have been updated. '})
-    }catch(error){
-        return serverError(res, error, 'supplierControllers');
-    }
-};
-
-//Delete Supplier Information
-const deleteSupplier= async(req,res)=>{
-    try{
-        const {id} = req.params
-        const[result] = await db.query(
-            'DELETE FROM supplier WHERE supplierId =?',[id]
+        const [result] = await db.query(
+            'UPDATE supplier SET supplierName = ?, supplierPhoneNumber = ? WHERE supplierId = ? AND isActive = 1',
+            [fields.supplierName, fields.supplierPhoneNumber, id]
         );
 
         if(result.affectedRows === 0){
             return res.status(404).json({message:'Supplier not found'});
         }
-        res.status(200).json({message:'Supplier have been deleted successfully'});
+        res.status(200).json({message:'Supplier information updated'});
+    }catch(error){
+        return serverError(res, error, 'supplierControllers');
+    }
+};
+
+//Archive a supplier. Rows are never hard-deleted because purchases reference them.
+const deleteSupplier = async(req,res)=>{
+    try{
+        const {id} = req.params;
+        const [result] = await db.query(
+            'UPDATE supplier SET isActive = 0 WHERE supplierId = ? AND isActive = 1',[id]
+        );
+
+        if(result.affectedRows === 0){
+            return res.status(404).json({message:'Supplier not found'});
+        }
+        res.status(200).json({message:'Supplier archived'});
+    }catch(error){
+        return serverError(res, error, 'supplierControllers');
+    }
+};
+
+//Restore an archived supplier
+const restoreSupplier = async(req,res)=>{
+    try{
+        const {id} = req.params;
+        const [result] = await db.query(
+            'UPDATE supplier SET isActive = 1 WHERE supplierId = ? AND isActive = 0',[id]
+        );
+
+        if(result.affectedRows === 0){
+            return res.status(404).json({message:'Supplier not found'});
+        }
+        res.status(200).json({message:'Supplier restored'});
     }catch(error){
         return serverError(res, error, 'supplierControllers');
     }
 };
 
 module.exports = {
-    getAllSuppliers,getSupplierById,getSupplierByName,createSupplier,updateSupplier,deleteSupplier
-}
+    getAllSuppliers,getSupplierById,getSupplierByName,createSupplier,updateSupplier,deleteSupplier,restoreSupplier
+};
