@@ -14,7 +14,7 @@ import "@mantine/core/styles.css";
 import "@mantine/dates/styles.css";
 import { FaTimes } from "react-icons/fa";
 import * as XLSX from "xlsx";
-import { API_URL } from "../../client";
+import { API_URL, apiFetch } from "../../client";
 import { getCompletedEthiopianYears } from "../utils/ethiopianYears";
 import { getReportDateRange } from "../utils/reportDates";
 import { formatMoney } from "../utils/money";
@@ -29,7 +29,7 @@ const PRESET_FILTERS = [
 const datePopoverProps = { position: "bottom-start", withinPortal: true };
 
 async function fetchJson(url, options) {
-  const response = await fetch(url, options);
+  const response = await apiFetch(url, options);
   if (!response.ok) {
     const errorBody = await response.json().catch(() => ({}));
     throw new Error(errorBody.message || `Request failed (${response.status})`);

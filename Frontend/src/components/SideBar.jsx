@@ -8,6 +8,7 @@ import {
   CreditCard,
   HandCoins,
   LayoutDashboard,
+  Lock as LockIcon,
   Package,
   PanelLeftClose,
   PanelLeftOpen,
@@ -113,7 +114,9 @@ function SideBar({
   mobileOpen = false,
   onCloseMobile,
   onNavigate,
+  onLock,
 }) {
+  const [locking, setLocking] = useState(false);
   const { pathname, key: locationKey } = useLocation();
   const routeKey = `${locationKey}:${pathname}`;
 
@@ -156,6 +159,16 @@ function SideBar({
   const handleToggleSidebar = () => {
     setCreditMenuOpen(false);
     onToggle();
+  };
+
+  const handleLock = async () => {
+    if (locking || typeof onLock !== "function") return;
+    setLocking(true);
+    try {
+      await onLock();
+    } finally {
+      setLocking(false);
+    }
   };
 
   const renderCredits = () =>
@@ -331,6 +344,20 @@ function SideBar({
       </nav>
 
       <div className={styles.footer}>
+        <SidebarTooltip enabled={collapsed} label="Lock shop">
+          <button
+            type="button"
+            className={`${styles.link} ${styles.lockBtn}`}
+            onClick={handleLock}
+            disabled={locking}
+            aria-label={collapsed ? "Lock shop" : undefined}
+          >
+            <span className={styles.icon}>
+              <LockIcon {...ICON_PROPS} />
+            </span>
+            <span className={styles.label}>{locking ? "Locking..." : "Lock"}</span>
+          </button>
+        </SidebarTooltip>
         <SidebarTooltip enabled={collapsed} label="Expand sidebar">
           <button
             type="button"

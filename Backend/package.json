@@ -1,27 +1,33 @@
-﻿{
-    "name":  "backend",
-    "version":  "1.0.0",
-    "description":  "",
-    "homepage":  "https://github.com/sol4kira/STM-store-management#readme",
-    "bugs":  {
-                 "url":  "https://github.com/sol4kira/STM-store-management/issues"
-             },
-    "repository":  {
-                       "type":  "git",
-                       "url":  "git+https://github.com/sol4kira/STM-store-management.git"
-                   },
-    "license":  "ISC",
-    "author":  "kirubel solomon",
-    "type":  "commonjs",
-    "main":  "server.js",
-    "scripts":  {
-                    "start":  "node Src/server.js",
-                    "test":  "node --test"
-                },
-    "dependencies":  {
-                         "cors":  "^2.8.6",
-                         "dotenv":  "^17.4.2",
-                         "express":  "^5.2.1",
-                         "mysql2":  "^3.22.3"
-                     }
+{
+    "name": "backend",
+    "version": "1.0.0",
+    "description": "",
+    "homepage": "https://github.com/sol4kira/STM-store-management#readme",
+    "bugs": {
+        "url": "https://github.com/sol4kira/STM-store-management/issues"
+    },
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/sol4kira/STM-store-management.git"
+    },
+    "license": "ISC",
+    "author": "kirubel solomon",
+    "type": "commonjs",
+    "main": "server.js",
+    "scripts": {
+        "start": "node Src/server.js",
+        "seed:shopkeeper": "node scripts/seedShopkeeper.js",
+        "test": "node --test"
+    },
+    "dependencies": {
+        "argon2": "^0.45.3",
+        "cookie-parser": "^1.4.7",
+        "cors": "^2.8.6",
+        "dotenv": "^17.4.2",
+        "express": "^5.2.1",
+        "express-rate-limit": "^8.7.6",
+        "helmet": "^9.0.0",
+        "morgan": "^1.12.1",
+        "mysql2": "^3.22.3"
+    }
 }

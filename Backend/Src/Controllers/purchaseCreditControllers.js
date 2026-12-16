@@ -1,4 +1,5 @@
 ﻿const db =require('../Config/db');
+const { serverError } = require('../Utils/http.js');
 
 function toMoney(value) {
     const num = Number(value);
@@ -20,7 +21,7 @@ const  getPurchaseCredit = async(req,res)=>{
         );
         res.status(200).json(rows);
     }catch(error){
-        res.status(500).json({message:'Server error.',error:error.message});
+        return serverError(res, error, 'purchaseCreditControllers');
     }
 };
 
@@ -43,7 +44,7 @@ const getPurchaseCreditById = async(req, res)=>{
 
         res.status(200).json({rows});
     }catch(error){
-        res.status(500).json({message:'Server error.',error:error.message})
+        return serverError(res, error, 'purchaseCreditControllers');
     }
 };
 
@@ -67,7 +68,7 @@ const getPurchaseCreditBySupplierId = async(req, res)=>{
 
         res.status(200).json({rows});
     }catch(error){
-        res.status(500).json({message:'Server error.',error:error.message})
+        return serverError(res, error, 'purchaseCreditControllers');
     }
 };
 
@@ -84,7 +85,7 @@ const getPurchaseCreditPayments = async(req, res) => {
         );
         res.status(200).json(payments);
     } catch(error) {
-        res.status(500).json({message: 'Server error.', error: error.message});
+        return serverError(res, error, 'purchaseCreditControllers');
     }
 };
 //Credit Payment Made 
@@ -196,7 +197,7 @@ const createPurchaseCreditPayment = async (req, res) => {
                 }
             } catch (_) {}
         }
-        return res.status(500).json({ message: 'Server error', error: error.message });
+        return serverError(res, error, 'purchaseCreditControllers');
     } finally {
         if (conn) conn.release();
     }
@@ -214,7 +215,7 @@ const getDashboardSupplierCredit = async (req, res) => {
         );
         res.status(200).json(credit);
     } catch (error) {
-        res.status(500).json({ message: 'Server error', error: error.message });
+        return serverError(res, error, 'purchaseCreditControllers');
     }
 };
 

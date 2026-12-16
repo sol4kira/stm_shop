@@ -381,6 +381,19 @@
   color: var(--sb-text);
 }
 
+.lockBtn {
+  color: var(--sb-subtle);
+}
+
+.lockBtn:hover:not(:disabled) {
+  color: var(--sb-text);
+}
+
+.lockBtn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
 /* ---------- Portal tooltip & Credits menu ---------- */
 
 .tooltip {
@@ -493,7 +506,7 @@
     display: inline-flex;
   }
 
-  .footer {
+  .collapseBtn {
     display: none;
   }
 }

@@ -1,4 +1,5 @@
 const db = require('../Config/db.js')
+const { serverError } = require('../Utils/http.js');
 
 //Get all customer
 const getCustomer = async(req,res)=>{
@@ -8,7 +9,7 @@ const getCustomer = async(req,res)=>{
         )
         res.status(200).json(rows)
     }catch(error){
-        res.status(500).json({message:'Server error.',error:error.message})
+        return serverError(res, error, 'customerControllers');
     }
 };
 
@@ -25,7 +26,7 @@ const getCustomerById = async(req,res)=>{
     }
     res.status(200).json(rows[0])
     }catch(error){
-        res.status(500).json({message:'Server error',error:error.message})
+        return serverError(res, error, 'customerControllers');
     }
 };
 
@@ -42,7 +43,7 @@ const getCustomerByName = async(req,res)=>{
     }
     res.status(200).json(rows[0])
     }catch(error){
-        res.status(500).json({message:'Server error',error:error.message})
+        return serverError(res, error, 'customerControllers');
     }
 };
 
@@ -67,7 +68,7 @@ const createCustomer = async(req,res)=>{
         );
         res.status(201).json({message:'New Customer have been added, customerId: result.insertId'});
     }catch(error){
-        res.status(500).json({message:'Server error.',error:error.message});
+        return serverError(res, error, 'customerControllers');
     }
 };
 
@@ -88,7 +89,7 @@ const updateCustomer = async(req,res)=>{
         }
         res.status(200).json({message:'Customer information have been updated. '})
     }catch(error){
-        res.status(500).json({message:'Server Error',error: error.message});
+        return serverError(res, error, 'customerControllers');
     }
 };
 
@@ -105,7 +106,7 @@ const deleteCustomer= async(req,res)=>{
         }
         res.status(200).json({message:'Customer have been deleted successfully'});
     }catch(error){
-        res.status(500).json({message:'Server error',error: error.message});
+        return serverError(res, error, 'customerControllers');
     }
 };
 

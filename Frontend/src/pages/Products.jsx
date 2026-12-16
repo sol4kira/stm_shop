@@ -1,7 +1,7 @@
 ﻿import { useState } from "react"
 import products from "./product.module.css"
 import { FaTimes } from "react-icons/fa";
-import { API_URL } from "../../client";
+import { API_URL, apiFetch } from "../../client";
 import toast from "react-hot-toast";
 
 function Products(){
@@ -29,7 +29,7 @@ function Products(){
     const fetchProducts = async () => {
         setLoading(true);
         try {
-            const response = await fetch(`${API_URL}/api/products`);
+            const response = await apiFetch(`${API_URL}/api/products`);
             const data = await response.json();
             setProduct(Array.isArray(data) ? data : []);
             setLoaded(true);
@@ -104,7 +104,7 @@ function Products(){
                                 if (isSaving) return;
                                 setIsSaving(true);
                                 try {
-                                    const res = await fetch(`${API_URL}/api/products`,{
+                                    const res = await apiFetch(`${API_URL}/api/products`,{
                                             method: 'POST',
                                             headers: { 'Content-Type': 'application/json' },
                                             body: JSON.stringify(newProduct)
@@ -207,7 +207,7 @@ function Products(){
                                         if (isEditing) return;
                                         setIsEditing(true);
                                         try {
-                                            const res = await fetch(`${API_URL}/api/products/${editData.productId}`, {
+                                            const res = await apiFetch(`${API_URL}/api/products/${editData.productId}`, {
                                                 method: 'PUT',
                                                 headers: { 'Content-Type': 'application/json' },
                                                 body: JSON.stringify(editData)

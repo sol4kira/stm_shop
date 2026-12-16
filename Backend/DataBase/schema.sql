@@ -122,3 +122,26 @@ create table purchase_credit_payment(
     UNIQUE KEY uq_purchase_credit_payment_request (purchaseCreditId, requestId)
 );
 
+-- Single shared shop login. The table supports multiple rows so a second
+-- shopkeeper can be added later without a schema change.
+CREATE TABLE shopkeeper (
+    shopkeeperId INT AUTO_INCREMENT PRIMARY KEY,
+    username     VARCHAR(64)  NOT NULL UNIQUE,
+    passwordHash VARCHAR(255) NOT NULL,
+    createdAt    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Server-side sessions. tokenHash is SHA-256 of the random cookie token;
+-- csrfToken is returned to the authenticated client and required on writes.
+CREATE TABLE session (
+    tokenHash    CHAR(64) PRIMARY KEY,
+    shopkeeperId INT NOT NULL,
+    csrfToken    CHAR(64) NOT NULL,
+    createdAt    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_session_shopkeeper (shopkeeperId),
+    INDEX idx_session_created (createdAt),
+    CONSTRAINT fk_session_shopkeeper
+        FOREIGN KEY (shopkeeperId) REFERENCES shopkeeper(shopkeeperId)
+        ON DELETE CASCADE
+);
+

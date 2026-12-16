@@ -12,10 +12,24 @@ import Report from "./pages/Report";
 import CustomerCredits from "./pages/CustomerCredits";
 import SupplierCredits from "./pages/SupplierCredits";
 import Credits from "./pages/Credits";
-import { Routes, Route, Navigate } from "react-router-dom";
+import Login, { AuthLoading } from "./pages/Login";
+import {
+  Routes,
+  Route,
+  Navigate,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
+import { API_URL, apiFetch } from "../client";
+import {
+  setCsrfToken,
+  setUnauthorizedHandler,
+} from "./utils/auth";
 import styles from "./App.module.css";
 
 const SIDEBAR_STORAGE_KEY = "stm.sidebarCollapsed";
+const LOGIN_PATH = "/login";
+const HOME_PATH = "/Dashboard";
 
 function readInitialCollapsed() {
   try {
@@ -26,10 +40,88 @@ function readInitialCollapsed() {
 }
 
 function App() {
+  const [authState, setAuthState] = useState({ status: "loading", user: null });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readInitialCollapsed);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const isMobile = useMediaQuery("(max-width: 900px)");
   const menuButtonRef = useRef(null);
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    let cancelled = false;
+
+    setUnauthorizedHandler(() => {
+      if (cancelled) return;
+      setCsrfToken(null);
+      setMobileNavOpen(false);
+      setAuthState({ status: "unauthenticated", user: null });
+    });
+
+    const bootstrap = async () => {
+      try {
+        const response = await fetch(`${API_URL}/api/auth/me`, {
+          credentials: "include",
+        });
+        if (cancelled) return;
+        if (response.ok) {
+          const user = await response.json();
+          if (typeof user?.csrfToken !== "string") {
+            setCsrfToken(null);
+            setAuthState({ status: "unauthenticated", user: null });
+            return;
+          }
+          setCsrfToken(user.csrfToken);
+          setAuthState({ status: "authenticated", user });
+        } else {
+          setCsrfToken(null);
+          setAuthState({ status: "unauthenticated", user: null });
+        }
+      } catch {
+        if (!cancelled) {
+          setCsrfToken(null);
+          setAuthState({ status: "unauthenticated", user: null });
+        }
+      }
+    };
+
+    bootstrap();
+
+    return () => {
+      cancelled = true;
+      setUnauthorizedHandler(null);
+    };
+  }, []);
+
+  const handleAuthenticated = useCallback(
+    (user) => {
+      setCsrfToken(user.csrfToken);
+      setMobileNavOpen(false);
+      setAuthState({ status: "authenticated", user });
+      navigate(HOME_PATH, { replace: true });
+    },
+    [navigate]
+  );
+
+  const clearAuth = useCallback(() => {
+    setCsrfToken(null);
+    setMobileNavOpen(false);
+    setAuthState({ status: "unauthenticated", user: null });
+  }, []);
+
+  const handleLock = useCallback(async () => {
+    try {
+      await apiFetch(`${API_URL}/api/auth/lock`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+    } catch {
+      // Even if the request fails, drop local access so the screen locks.
+    } finally {
+      clearAuth();
+    }
+  }, [clearAuth]);
 
   const closeMobileNav = useCallback((restoreFocus = false) => {
     setMobileNavOpen(false);
@@ -112,12 +204,37 @@ function App() {
     };
   }, [mobileDrawerOpen, closeMobileNav]);
 
+  // Keep the URL in sync with auth state: locked means /login, signed in
+  // means the shell. Without this, the address bar can stay on the page you
+  // locked from or on /login after a successful sign-in.
+  useEffect(() => {
+    if (authState.status !== "unauthenticated") return;
+    if (location.pathname === LOGIN_PATH) return;
+
+    navigate(LOGIN_PATH, { replace: true });
+  }, [authState.status, location.pathname, navigate]);
+
+  useEffect(() => {
+    if (authState.status !== "authenticated") return;
+    if (location.pathname !== LOGIN_PATH && location.pathname !== "/") return;
+
+    navigate(HOME_PATH, { replace: true });
+  }, [authState.status, location.pathname, navigate]);
+
   const sidebarIsCollapsed = isMobile ? false : sidebarCollapsed;
   const handleNavigate = () => {
     if (mobileNavOpen) {
       setMobileNavOpen(false);
     }
   };
+
+  if (authState.status === "loading") {
+    return <AuthLoading />;
+  }
+
+  if (authState.status === "unauthenticated") {
+    return <Login onAuthenticated={handleAuthenticated} />;
+  }
 
   return (
     <div
@@ -130,6 +247,7 @@ function App() {
         mobileOpen={mobileDrawerOpen}
         onCloseMobile={() => closeMobileNav(true)}
         onNavigate={handleNavigate}
+        onLock={handleLock}
       />
 
       <header className={styles.mobileHeader}>
@@ -171,6 +289,7 @@ function App() {
           <Route path="/credits/customer" element={<CustomerCredits />} />
           <Route path="/credits/supplier" element={<SupplierCredits />} />
           <Route path="/Report" element={<Report />} />
+          <Route path="*" element={<Navigate replace to={HOME_PATH} />} />
         </Routes>
       </main>
     </div>

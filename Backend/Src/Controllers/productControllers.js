@@ -1,4 +1,5 @@
 const db = require('../Config/db')
+const { serverError } = require('../Utils/http.js');
 
 //GET all
 const getAllProducts = async(req, res)=>{
@@ -7,7 +8,7 @@ const getAllProducts = async(req, res)=>{
         res.status(200).json(rows)
     }
     catch(error) {
-        res.status(500).json({message:"Product failed to retrieve.",error:error.message});
+        return serverError(res, error, 'productControllers');
     }
 };
 
@@ -26,7 +27,7 @@ const getProductById = async (req,res)=>{
 
     } 
     catch(error) {
-        res.status(500).json({message:"Product failed to retrieve.",error:error.message});
+        return serverError(res, error, 'productControllers');
     }
 };
 
@@ -55,7 +56,7 @@ const createProduct = async(req,res)=>{
          res.status(201).json({ message: 'Product created', product_id: result.insertId });
     } 
     catch(error) {
-        res.status(500).json({message:"Product failed to retrieve.",error:error.message});
+        return serverError(res, error, 'productControllers');
     }
 
 }
@@ -80,7 +81,7 @@ const updateProduct = async(req,res)=>{
         res.status(200).json({ message: 'Product updated' });
     } 
     catch(error) {
-        res.status(500).json({message:"Product failed to retrieve.",error:error.message});
+        return serverError(res, error, 'productControllers');
     }
 };
 
@@ -100,7 +101,7 @@ const deleteProduct = async(req,res)=>{
         res.status(200).json({message:'Product Deleted.'});
     }
     catch(error) {
-        res.status(500).json({message:"Product failed to retrieve.",error:error.message});
+        return serverError(res, error, 'productControllers');
     }
 }
 //low stack
@@ -115,7 +116,7 @@ const getLowStockProducts = async (req, res) => {
         res.status(200).json(products);
     }
     catch (error) {
-        res.status(500).json({message:"Product failed to retrieve.",error:error.message});
+        return serverError(res, error, 'productControllers');
     }
 };
 

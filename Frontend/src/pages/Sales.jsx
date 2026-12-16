@@ -2,7 +2,7 @@
 import styles from "./product.module.css";
 import saleStyle from "./sales.module.css";
 import { FaTimes } from "react-icons/fa";
-import { API_URL } from "../../client";
+import { API_URL, apiFetch } from "../../client";
 import toast from "react-hot-toast";
 
 function Sales(){
@@ -26,7 +26,7 @@ function Sales(){
 
     const fetchCustomers = async () => {
         try {
-            const response = await fetch(`${API_URL}/api/customer`);
+            const response = await apiFetch(`${API_URL}/api/customer`);
             const data = await response.json();
             setCustomer(Array.isArray(data) ? data : []);
         } catch {
@@ -35,7 +35,7 @@ function Sales(){
     };
     const fetchProducts = async () => {
         try {
-            const response = await fetch(`${API_URL}/api/products`);
+            const response = await apiFetch(`${API_URL}/api/products`);
             const data = await response.json();
             setAllProducts(Array.isArray(data) ? data : []);
         } catch {
@@ -45,7 +45,7 @@ function Sales(){
     const fetchSales = async () => {
         setLoading(true);
         try {
-            const response = await fetch(`${API_URL}/api/sales`);
+            const response = await apiFetch(`${API_URL}/api/sales`);
             const data = await response.json();
             setSales(Array.isArray(data) ? data : []);
             setLoaded(true);
@@ -121,7 +121,7 @@ function Sales(){
         setIsSubmitting(true);
         try {
             const requestId = (globalThis.crypto?.randomUUID?.() || `sale-${Date.now()}-${Math.random().toString(16).slice(2)}`);
-            const res = await fetch(`${API_URL}/api/sales`, {
+            const res = await apiFetch(`${API_URL}/api/sales`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -148,7 +148,7 @@ function Sales(){
     const openDetails = async (saleId) => {
         setDetailsLoadingId(saleId);
         try {
-            const res = await fetch(`${API_URL}/api/sales/${saleId}`);
+            const res = await apiFetch(`${API_URL}/api/sales/${saleId}`);
             const data = await res.json();
             if (!res.ok) throw new Error(data.message || "Failed to load sale details");
             setSelectedSales(data);

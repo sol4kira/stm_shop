@@ -1,7 +1,7 @@
 ﻿import { useState } from "react";
 import styles from "./product.module.css";
 import { FaTimes } from "react-icons/fa";
-import { API_URL } from "../../client";
+import { API_URL, apiFetch } from "../../client";
 import toast from "react-hot-toast";
 
 function SupplierCredit(){
@@ -20,7 +20,7 @@ function SupplierCredit(){
 
     const fetchSupplierCredit = async () => {
         try {
-            const response = await fetch(`${API_URL}/api/purchase-credit`);
+            const response = await apiFetch(`${API_URL}/api/purchase-credit`);
             const data = await response.json();
             setCredit(Array.isArray(data) ? data : []);
         } catch {
@@ -29,7 +29,7 @@ function SupplierCredit(){
     };
     const fetchSuppliers = async () => {
         try {
-            const response = await fetch(`${API_URL}/api/supplier`);
+            const response = await apiFetch(`${API_URL}/api/supplier`);
             const data = await response.json();
             setSupplier(Array.isArray(data) ? data : []);
         } catch {
@@ -75,7 +75,7 @@ function SupplierCredit(){
     const loadPayments = async (creditId) => {
         setHistoryLoadingId(creditId);
         try {
-            const res = await fetch(`${API_URL}/api/purchase-credit/${creditId}/payment`);
+            const res = await apiFetch(`${API_URL}/api/purchase-credit/${creditId}/payment`);
             const data = await res.json().catch(() => []);
             const rows = Array.isArray(data) ? data : [];
             setCreditPayments(rows);
@@ -94,7 +94,7 @@ function SupplierCredit(){
         setIsPaying(true);
         try {
             const requestId = (globalThis.crypto?.randomUUID?.() || `pay-${Date.now()}-${Math.random().toString(16).slice(2)}`);
-            const res = await fetch(`${API_URL}/api/purchase-credit/${selectedCredit.purchaseCreditId}/payment`, {
+            const res = await apiFetch(`${API_URL}/api/purchase-credit/${selectedCredit.purchaseCreditId}/payment`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ purchaseCreditPaymentAmount: paymentAmount, requestId })

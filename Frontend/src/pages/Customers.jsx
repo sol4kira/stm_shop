@@ -1,7 +1,7 @@
 ﻿import { useState } from "react"
 import styles from "./product.module.css"
 import { FaTimes } from "react-icons/fa";
-import { API_URL } from "../../client";
+import { API_URL, apiFetch } from "../../client";
 import toast from "react-hot-toast";
 
 function Customers(){
@@ -25,7 +25,7 @@ function Customers(){
     const fetchCustomer = async () => {
         setLoading(true);
         try {
-            const response = await fetch(`${API_URL}/api/customer`);
+            const response = await apiFetch(`${API_URL}/api/customer`);
             const data = await response.json();
             setCustomer(Array.isArray(data) ? data : []);
             setLoaded(true);
@@ -78,7 +78,7 @@ function Customers(){
                                 if (isSaving) return;
                                 setIsSaving(true);
                                 try {
-                                    const res = await fetch(`${API_URL}/api/customer`,{
+                                    const res = await apiFetch(`${API_URL}/api/customer`,{
                                             method: 'POST',
                                             headers: { 'Content-Type': 'application/json' },
                                             body: JSON.stringify(newCustomer)
@@ -153,7 +153,7 @@ function Customers(){
                                         if (isEditing) return;
                                         setIsEditing(true);
                                         try {
-                                            const res = await fetch(`${API_URL}/api/customer/${editData.customerId}`, {
+                                            const res = await apiFetch(`${API_URL}/api/customer/${editData.customerId}`, {
                                                 method: 'PUT',
                                                 headers: { 'Content-Type': 'application/json' },
                                                 body: JSON.stringify(editData)

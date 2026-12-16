@@ -1,4 +1,5 @@
 ﻿const db = require('../Config/db');
+const { serverError } = require('../Utils/http.js');
 
 function toMoney(value) {
     const num = Number(value);
@@ -116,7 +117,7 @@ const createPurchase = async (req,res)=>{
                 }
             } catch (_) {}
         }
-        res.status(500).json({message:"Purchase failed",error:error.message});
+        return serverError(res, error, 'purchaseControllers');
     }finally{
         connection.release();
     }
@@ -137,7 +138,7 @@ const getAllPurchase = async(req,res)=>{
         );
         res.status(200).json(rows);
     }catch(error){
-        res.status(500).json({message:'Server error.',error:error.message});
+        return serverError(res, error, 'purchaseControllers');
     }
 };
 
@@ -173,7 +174,7 @@ const getPurchaseById = async (req,res)=>{
             payment
         });
     }catch(error){
-        res.status(500).json({message:'Server error.',error:error.message})
+        return serverError(res, error, 'purchaseControllers');
     }
 };
 
@@ -187,7 +188,7 @@ const getDashboardPurchaseTotal = async (req, res) => {
         );
         res.status(200).json(result[0]);
     } catch (error) {
-        res.status(500).json({ message: 'Server error', error: error.message });
+        return serverError(res, error, 'purchaseControllers');
     }
 };
 // purchase report summary
@@ -204,7 +205,7 @@ const getPurchaseSummary = async (req, res) => {
         );
         res.status(200).json(result[0]);
     } catch (error) {
-        res.status(500).json({ message: 'Server error', error: error.message });
+        return serverError(res, error, 'purchaseControllers');
     }
 };
 
@@ -240,7 +241,7 @@ const getPurchaseDetails = async (req, res) => {
             currentPage: safePage
         });
     } catch (error) {
-        res.status(500).json({ message: 'Server error', error: error.message });
+        return serverError(res, error, 'purchaseControllers');
     }
 };
 

@@ -2,7 +2,7 @@
 import styles from "./product.module.css";
 import purchaseStyle from "./sales.module.css";
 import { FaTimes, FaTrash } from "react-icons/fa";
-import { API_URL } from "../../client";
+import { API_URL, apiFetch } from "../../client";
 import toast from "react-hot-toast";
 
 function Purchase(){
@@ -29,7 +29,7 @@ function Purchase(){
     const fetchPurchase = async () => {
         setLoading(true);
         try {
-            const response = await fetch(`${API_URL}/api/purchase`);
+            const response = await apiFetch(`${API_URL}/api/purchase`);
             const data = await response.json();
             setPurchase(Array.isArray(data) ? data : []);
             setLoaded(true);
@@ -41,14 +41,14 @@ function Purchase(){
     };
     const fetchProducts = async () => {
         try {
-            const res = await fetch(`${API_URL}/api/products`);
+            const res = await apiFetch(`${API_URL}/api/products`);
             const data = await res.json();
             setProduct(Array.isArray(data) ? data : []);
         } catch { toast.error("Failed to load products"); }
     };
     const fetchSuppliers = async () => {
         try {
-            const res = await fetch(`${API_URL}/api/supplier`);
+            const res = await apiFetch(`${API_URL}/api/supplier`);
             const data = await res.json();
             setSupplier(Array.isArray(data) ? data : []);
         } catch { toast.error("Failed to load suppliers"); }
@@ -81,7 +81,7 @@ function Purchase(){
         setIsSubmitting(true);
         try {
             const requestId = (globalThis.crypto?.randomUUID?.() || `purchase-${Date.now()}-${Math.random().toString(16).slice(2)}`);
-            const res = await fetch(`${API_URL}/api/purchase`, {
+            const res = await apiFetch(`${API_URL}/api/purchase`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -112,7 +112,7 @@ function Purchase(){
     const openDetails = async (purchaseId) => {
         setDetailsLoadingId(purchaseId);
         try {
-            const res = await fetch(`${API_URL}/api/purchase/${purchaseId}`);
+            const res = await apiFetch(`${API_URL}/api/purchase/${purchaseId}`);
             const data = await res.json();
             if (!res.ok) throw new Error(data.message || "Failed to load purchase details");
             setSelectedPurchase(data);
@@ -209,7 +209,7 @@ function Purchase(){
                                         if (isSavingProduct) return;
                                         setIsSavingProduct(true);
                                         try {
-                                            const res = await fetch(`${API_URL}/api/products`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(newProduct) });
+                                            const res = await apiFetch(`${API_URL}/api/products`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(newProduct) });
                                             const data = await res.json().catch(()=>({}));
                                             if (!res.ok) throw new Error(data.message || "Failed to add product");
                                             setProduct((prev)=>[...prev, { ...newProduct, productId: data.product_id }]);

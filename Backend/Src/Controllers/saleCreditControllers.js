@@ -1,4 +1,5 @@
 ﻿const db =require('../Config/db');
+const { serverError } = require('../Utils/http.js');
 
 function toMoney(value) {
     const num = Number(value);
@@ -21,7 +22,7 @@ const  getSaleCredit = async(req,res)=>{
 
         res.status(200).json(rows);
     }catch(error){
-        res.status(500).json({message:'Server error.',error:error.message});
+        return serverError(res, error, 'saleCreditControllers');
     }
 };
 
@@ -44,7 +45,7 @@ const getSaleCreditById = async(req, res)=>{
 
         res.status(200).json({rows});
     }catch(error){
-        res.status(500).json({message:'Server error.',error:error.message})
+        return serverError(res, error, 'saleCreditControllers');
     }
 };
 
@@ -68,7 +69,7 @@ const getSaleCreditByCustomerId = async(req, res)=>{
 
         res.status(200).json({rows});
     }catch(error){
-        res.status(500).json({message:'Server error.',error:error.message})
+        return serverError(res, error, 'saleCreditControllers');
     }
 };
 
@@ -85,7 +86,7 @@ const getSaleCreditPayments = async(req, res) => {
         );
         res.status(200).json(payments);
     } catch(error) {
-        res.status(500).json({message: 'Server error.', error: error.message});
+        return serverError(res, error, 'saleCreditControllers');
     }
 };
 
@@ -199,7 +200,7 @@ const createSaleCreditPayment = async (req, res) => {
                 }
             } catch (_) {}
         }
-        return res.status(500).json({ message: 'Server error', error: error.message });
+        return serverError(res, error, 'saleCreditControllers');
     } finally {
         if (conn) conn.release();
     }
@@ -217,7 +218,7 @@ const getDashboardCustomerCredit = async (req, res) => {
         );
         res.status(200).json(credit);
     } catch (error) {
-        res.status(500).json({ message: 'Server error', error: error.message });
+        return serverError(res, error, 'saleCreditControllers');
     }
 };
 
@@ -232,7 +233,7 @@ const getCustomerCreditReportSummary = async (req,res) =>{
         `);
         res.status(200).json(result[0]);
     }catch(error){
-        res.status(500).json({message:'Server error', error:error.message})
+        return serverError(res, error, 'saleCreditControllers');
     }
 }
 
@@ -263,7 +264,7 @@ const getCustomerCreditsReportDetails = async (req,res) =>{
             currentPage: Number(page)
         });
     }catch(error){
-        res.status(500).json({message:'Server error', error:error.message})
+        return serverError(res, error, 'saleCreditControllers');
     }
 }
 

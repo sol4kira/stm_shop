@@ -1,7 +1,7 @@
 ﻿import { useState } from "react";
 import styles from "./product.module.css";
 import { FaTimes } from "react-icons/fa";
-import { API_URL } from "../../client";
+import { API_URL, apiFetch } from "../../client";
 import toast from "react-hot-toast";
 
 function CustomerCredit(){
@@ -20,7 +20,7 @@ function CustomerCredit(){
 
     const fetchCustomerCredit = async () => {
         try {
-            const response = await fetch(`${API_URL}/api/sale-credit`);
+            const response = await apiFetch(`${API_URL}/api/sale-credit`);
             const data = await response.json();
             setCredit(Array.isArray(data) ? data : []);
         } catch {
@@ -29,7 +29,7 @@ function CustomerCredit(){
     };
     const fetchCustomers = async () => {
         try {
-            const response = await fetch(`${API_URL}/api/customer`);
+            const response = await apiFetch(`${API_URL}/api/customer`);
             const data = await response.json();
             setCustomer(Array.isArray(data) ? data : []);
         } catch {
@@ -76,7 +76,7 @@ function CustomerCredit(){
     const loadPayments = async (creditId) => {
         setHistoryLoadingId(creditId);
         try {
-            const res = await fetch(`${API_URL}/api/sale-credit/${creditId}/payments`);
+            const res = await apiFetch(`${API_URL}/api/sale-credit/${creditId}/payments`);
             const data = await res.json().catch(() => []);
             const rows = Array.isArray(data) ? data : [];
             setCreditPayments(rows);
@@ -95,7 +95,7 @@ function CustomerCredit(){
         setIsPaying(true);
         try {
             const requestId = (globalThis.crypto?.randomUUID?.() || `pay-${Date.now()}-${Math.random().toString(16).slice(2)}`);
-            const res = await fetch(`${API_URL}/api/sale-credit/${selectedCredit.saleCreditId}/payment`, {
+            const res = await apiFetch(`${API_URL}/api/sale-credit/${selectedCredit.saleCreditId}/payment`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ saleCreditPaymentAmount: paymentAmount, requestId })

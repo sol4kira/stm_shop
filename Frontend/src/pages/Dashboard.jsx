@@ -15,7 +15,7 @@ import {
   Wallet,
 } from "lucide-react";
 import styles from "./dashboard.module.css";
-import { API_URL } from "../../client";
+import { API_URL, apiFetch } from "../../client";
 import { formatEthiopianDate } from "../utils/ethiopianYears";
 import { formatMoney, formatQuantity } from "../utils/money";
 import {
@@ -50,7 +50,7 @@ async function fetchJson(url, parentSignal) {
   parentSignal?.addEventListener("abort", forwardAbort, { once: true });
 
   try {
-    const response = await fetch(url, { signal: timeoutController.signal });
+    const response = await apiFetch(url, { signal: timeoutController.signal });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
       throw new Error(body.message || `Request failed (${response.status})`);

@@ -1,4 +1,5 @@
 const db = require('../Config/db')
+const { serverError } = require('../Utils/http.js');
 
 //Get All Suppliers 
 const getAllSuppliers = async(req,res) => {
@@ -7,7 +8,7 @@ const getAllSuppliers = async(req,res) => {
         const[rows] = await db.query('SELECT * FROM supplier') 
         res.status(200).json(rows)
     }catch(error){
-        res.status(500).json({message:'Server error', error: error.message});
+        return serverError(res, error, 'supplierControllers');
 
     }
 };
@@ -26,7 +27,7 @@ const getSupplierById = async(req,res) => {
         }
         res.status(200).json(rows[0]);
     }catch(error){
-        res.status(500).json({message:'Server error', error:error.message});
+        return serverError(res, error, 'supplierControllers');
     }
 };
 
@@ -44,7 +45,7 @@ const getSupplierByName = async(req,res) => {
         }
         res.status(200).json(rows);
     }catch(error){
-        res.status(500).json({message:'Server error', error:error.message});
+        return serverError(res, error, 'supplierControllers');
     }
 };
 
@@ -69,7 +70,7 @@ const createSupplier = async(req,res)=>{
         );
         res.status(201).json({message:'New supplier have been added', supplier_id: result.insertId});
     }catch(error){
-        res.status(500).json({message:'Server error.',error:error.message});
+        return serverError(res, error, 'supplierControllers');
     }
 };
 
@@ -90,7 +91,7 @@ const updateSupplier = async(req,res)=>{
         }
         res.status(200).json({message:'Supplier information have been updated. '})
     }catch(error){
-        res.status(500).json({message:'Server Error',error: error.message});
+        return serverError(res, error, 'supplierControllers');
     }
 };
 
@@ -107,7 +108,7 @@ const deleteSupplier= async(req,res)=>{
         }
         res.status(200).json({message:'Supplier have been deleted successfully'});
     }catch(error){
-        res.status(500).json({message:'Server error',error: error.message});
+        return serverError(res, error, 'supplierControllers');
     }
 };
 

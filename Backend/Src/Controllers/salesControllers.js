@@ -1,4 +1,5 @@
 ﻿const db = require('../Config/db');
+const { serverError } = require('../Utils/http.js');
 
 function toMoney(value) {
     const num = Number(value);
@@ -123,7 +124,7 @@ const createSale = async(req,res)=>{
                 }
             } catch (_) {}
         }
-        res.status(500).json({message:"Sale failed",error:error.message});
+        return serverError(res, error, 'salesControllers');
     }finally{
         connection.release();
     }
@@ -146,7 +147,7 @@ const getAllSale = async(req,res)=>{
 
     res.status(200).json(rows);
     }catch(error){
-        res.status(500).json({message:'Server error',error:error.message});
+        return serverError(res, error, 'salesControllers');
     }
 };
 
@@ -182,7 +183,7 @@ const getSaleById = async (req,res)=>{
             payment
         });
     }catch(error){
-        res.status(500).json({message:'Server error.',error:error.message})
+        return serverError(res, error, 'salesControllers');
     }
 };
 
@@ -196,7 +197,7 @@ const getDashboardSalesTotal = async (req, res) => {
         );
         res.status(200).json(result[0]);
     } catch (error) {
-        res.status(500).json({ message: 'Server error', error: error.message });
+        return serverError(res, error, 'salesControllers');
     }
 };
 
@@ -214,7 +215,7 @@ const getSalesSummary = async (req, res) => {
         );
         res.status(200).json(result[0]);
     } catch (error) {
-        res.status(500).json({ message: 'Server error', error: error.message });
+        return serverError(res, error, 'salesControllers');
     }
 };
 
@@ -250,7 +251,7 @@ const getSalesDetails = async (req, res) => {
             currentPage: safePage
         });
     } catch (error) {
-        res.status(500).json({ message: 'Server error', error: error.message });
+        return serverError(res, error, 'salesControllers');
     }
 };
 

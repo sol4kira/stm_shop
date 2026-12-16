@@ -1,7 +1,7 @@
 ﻿import { useState } from "react"
 import styles from "./product.module.css"
 import { FaTimes } from "react-icons/fa";
-import { API_URL } from "../../client";
+import { API_URL, apiFetch } from "../../client";
 import toast from "react-hot-toast";
 
 function Suppliers(){
@@ -24,7 +24,7 @@ function Suppliers(){
     const fetchSupplier = async () => {
         setLoading(true);
         try {
-            const response = await fetch(`${API_URL}/api/supplier`);
+            const response = await apiFetch(`${API_URL}/api/supplier`);
             const data = await response.json();
             setSupplier(Array.isArray(data) ? data : []);
             setLoaded(true);
@@ -74,7 +74,7 @@ function Suppliers(){
                                 if (isSaving) return;
                                 setIsSaving(true);
                                 try {
-                                    const res = await fetch(`${API_URL}/api/supplier`,{
+                                    const res = await apiFetch(`${API_URL}/api/supplier`,{
                                             method: 'POST',
                                             headers: { 'Content-Type': 'application/json' },
                                             body: JSON.stringify(newSupplier)
@@ -146,7 +146,7 @@ function Suppliers(){
                                         if (isEditing) return;
                                         setIsEditing(true);
                                         try {
-                                            const res = await fetch(`${API_URL}/api/supplier/${editData.supplierId}`, {
+                                            const res = await apiFetch(`${API_URL}/api/supplier/${editData.supplierId}`, {
                                                 method: 'PUT',
                                                 headers: { 'Content-Type': 'application/json' },
                                                 body: JSON.stringify(editData)
