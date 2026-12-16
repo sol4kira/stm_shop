@@ -3,6 +3,7 @@ import styles from "./product.module.css";
 import purchaseStyle from "./sales.module.css";
 import { FaTimes, FaTrash } from "react-icons/fa";
 import { API_URL, apiFetch } from "../../client";
+import { matchesSearch } from "../utils/search";
 import toast from "react-hot-toast";
 
 function Purchase(){
@@ -123,16 +124,24 @@ function Purchase(){
         }
     };
 
-    const sortedPurchase = [...purchase].sort((a, b) => {
+    const sortedPurchases = [...purchase].sort((a, b) => {
         if (filteredBy === "date") return new Date(b.purchaseDate) - new Date(a.purchaseDate);
+        if (filteredBy === "name") return (a.supplierName || "").localeCompare(b.supplierName || "");
         if (filteredBy === "amount") return Number(b.purchaseTotalAmount || 0) - Number(a.purchaseTotalAmount || 0);
         if (filteredBy === "id") return Number(a.purchaseId || 0) - Number(b.purchaseId || 0);
         return 0;
-    }).filter(item => {
-        const q = searchTerm.toLowerCase();
-        const matchesSearch = String(item.purchaseId).includes(q) || String(item.purchaseDate || "").toLowerCase().includes(q);
+    });
+
+    const visiblePurchases = sortedPurchases.filter((item) => {
+        const matchesText = matchesSearch(searchTerm, [
+            item.purchaseId,
+            item.purchaseDate,
+            item.supplierName,
+            item.purchaseTotalAmount,
+            item.purchasePaymentType,
+        ]);
         const matchesPayment = paymentFilter === "" || item.purchasePaymentType === paymentFilter;
-        return matchesSearch && matchesPayment;
+        return matchesText && matchesPayment;
     });
 
     return(
@@ -148,9 +157,10 @@ function Purchase(){
             </div>
 
             <div className={styles.adjust}>
-                <input type="text" placeholder="Search..." className={styles.search} onChange={(e)=>setSearchTerm(e.target.value)}/>
+                <input type="text" placeholder="Search supplier, date, amount..." className={styles.search} value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)}/>
                 <select className={styles.filter} value={filteredBy} onChange={(e) => setFilteredBy(e.target.value)}>
                     <option value="date">Sort by date</option>
+                    <option value="name">Supplier</option>
                     <option value="amount">Amount</option>
                     <option value="id">ID</option>
                 </select>
@@ -251,15 +261,17 @@ function Purchase(){
                 <thead className={styles.header}>
                     <tr>
                         <th className={styles.names}>ID</th>
+                        <th className={styles.names}>Supplier</th>
                         <th className={styles.names}>Date</th>
                         <th className={styles.names}>Amount</th>
                         <th className={styles.names}>Payment</th>
                     </tr>
                 </thead>
                 <tbody className={styles.body}>
-                    {sortedPurchase.map(item=>(
+                    {visiblePurchases.map(item=>(
                         <tr key={item.purchaseId} onClick={() => openDetails(item.purchaseId)} style={{ cursor: "pointer" }}>
                             <td className={styles.att}>{item.purchaseId}</td>
+                            <td className={styles.att}>{item.supplierName || "—"}</td>
                             <td className={styles.att}>{item.purchaseDate}{detailsLoadingId === item.purchaseId ? " (loading...)" : ""}</td>
                             <td className={styles.att}>{item.purchaseTotalAmount}</td>
                             <td className={styles.att}>{item.purchasePaymentType}</td>
@@ -268,6 +280,7 @@ function Purchase(){
                 </tbody>
             </table>
             {!loading && loaded && purchase.length === 0 && <p className={styles.emptyState}>No purchases found.</p>}
+            {!loading && loaded && purchase.length > 0 && visiblePurchases.length === 0 && <p className={styles.emptyState}>No purchases match your search.</p>}
             {!loaded && !loading && <p className={styles.emptyState}>Click Refresh to load purchases.</p>}
 
             {selectedPurchase && (

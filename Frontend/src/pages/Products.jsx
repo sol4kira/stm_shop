@@ -2,6 +2,7 @@
 import products from "./product.module.css"
 import { FaTimes } from "react-icons/fa";
 import { API_URL, apiFetch } from "../../client";
+import { matchesSearch } from "../utils/search";
 import toast from "react-hot-toast";
 
 function Products(){
@@ -50,6 +51,18 @@ function Products(){
         }
     return 0;
     });
+
+    const visibleProducts = sortedProducts.filter((item) =>
+        matchesSearch(searchTerm, [
+            item.productName,
+            item.productType,
+            item.color,
+            item.productDescription,
+            item.productPurchasingPrice,
+            item.productSellingPrice,
+            item.productQuantity,
+        ])
+    );
 
     return(
         <div>
@@ -137,7 +150,7 @@ function Products(){
             </div>
 
             <div className={products.adjust}>
-                <input type="text" placeholder="Search..." className={products.search} onChange={(e)=>setSearchTerm(e.target.value)}/>
+                <input type="text" placeholder="Search name, type, color, price..." className={products.search} value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)}/>
                 <select className={products.filter} onChange={(e)=>setFilteredBy(e.target.value)}>
                     <option value="">Sort by</option>
                     <option value="name">Name</option>
@@ -158,8 +171,7 @@ function Products(){
                     </tr>
                 </thead>
                 <tbody className={products.body}>
-                    {sortedProducts.filter(item => (item.productName || "").toLowerCase().includes(searchTerm.toLowerCase()))
-                    .map(item=>(
+                    {visibleProducts.map(item=>(
                     <tr key={item.productId} onClick={() => { setSelectedProduct(item);setEditData(item); setDeleteError("");}}>
                     <td className={products.att}>{item.productName}</td>
                     <td className={products.att}>{item.productPurchasingPrice}</td>
@@ -173,6 +185,7 @@ function Products(){
                 </tbody>
             </table>
             {!loading && loaded && product.length === 0 && <p className={products.emptyState}>No products loaded yet. Use Refresh after adding data or check the connection.</p>}
+            {!loading && loaded && product.length > 0 && visibleProducts.length === 0 && <p className={products.emptyState}>No products match your search.</p>}
             {!loaded && !loading && <p className={products.emptyState}>Click Refresh to load products.</p>}
             {
                 selectedProduct && editData && (

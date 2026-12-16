@@ -3,6 +3,7 @@ import styles from "./product.module.css";
 import saleStyle from "./sales.module.css";
 import { FaTimes } from "react-icons/fa";
 import { API_URL, apiFetch } from "../../client";
+import { matchesSearch } from "../utils/search";
 import toast from "react-hot-toast";
 
 function Sales(){
@@ -69,6 +70,19 @@ function Sales(){
         if (filterBy === "id") return Number(a.saleId || 0) - Number(b.saleId || 0);
         return String(b.saleDate || "").localeCompare(String(a.saleDate || ""));
     });
+
+    const visibleSales = sortedSales.filter((item) => {
+        const matchesText = matchesSearch(searchTerm, [
+            item.saleId,
+            item.saleDate,
+            item.customerName,
+            item.saleTotalAmount,
+            item.salePaymentType,
+        ]);
+        const matchesPayment = paymentFilter === "" || item.salePaymentType === paymentFilter;
+        return matchesText && matchesPayment;
+    });
+
     const totalSaleAmount = productInput.reduce((sum, item) => sum + (Number(item.quantity || 0) * Number(item.salePrice || 0)), 0);
 
     const addProduct = () => {
@@ -172,7 +186,7 @@ function Sales(){
             </div>
 
             <div className={styles.adjust}>
-                <input type="text" placeholder="Search..." className={styles.search} onChange={(e)=>setSearchTerm(e.target.value)}/>
+                <input type="text" placeholder="Search customer, date, amount..." className={styles.search} value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)}/>
                 <select className={styles.filter} value={filterBy} onChange={(e) => setFilterBy(e.target.value)}>
                     <option value="date">Sort by date</option>
                     <option value="name">Name</option>
@@ -256,20 +270,17 @@ function Sales(){
                 <thead className={styles.header}>
                     <tr>
                         <th className={styles.names}>ID</th>
+                        <th className={styles.names}>Customer</th>
                         <th className={styles.names}>Date</th>
                         <th className={styles.names}>Amount</th>
                         <th className={styles.names}>Payment</th>
                     </tr>
                 </thead>
                 <tbody className={styles.body}>
-                    {sortedSales.filter(item => {
-                        const q = searchTerm.toLowerCase();
-                        const matchesSearch = String(item.saleId).includes(q) || String(item.saleDate || "").toLowerCase().includes(q);
-                        const matchesPayment = paymentFilter === "" || item.salePaymentType === paymentFilter;
-                        return matchesSearch && matchesPayment;
-                    }).map(item =>(
+                    {visibleSales.map(item =>(
                         <tr key={item.saleId} onClick={() => openDetails(item.saleId)} style={{ cursor: "pointer" }}>
                             <td className={styles.att}>{item.saleId}</td>
+                            <td className={styles.att}>{item.customerName || "Walk-in"}</td>
                             <td className={styles.att}>{item.saleDate}{detailsLoadingId === item.saleId ? " (loading...)" : ""}</td>
                             <td className={styles.att}>{item.saleTotalAmount}</td>
                             <td className={styles.att}>{item.salePaymentType}</td>
@@ -278,6 +289,7 @@ function Sales(){
                 </tbody>
             </table>
             {!loading && loaded && sales.length === 0 && <p className={styles.emptyState}>No sales found.</p>}
+            {!loading && loaded && sales.length > 0 && visibleSales.length === 0 && <p className={styles.emptyState}>No sales match your search.</p>}
             {!loaded && !loading && <p className={styles.emptyState}>Click Refresh to load sales.</p>}
 
             {selectedSales && (
