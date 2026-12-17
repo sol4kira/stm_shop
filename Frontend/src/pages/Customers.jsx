@@ -1,195 +1,471 @@
-﻿import { useState } from "react"
-import styles from "./product.module.css"
+﻿import { useEffect, useMemo, useRef, useState } from "react";
+import styles from "./product.module.css";
 import { FaTimes } from "react-icons/fa";
-import { API_URL, apiFetch } from "../../client";
+import { API_URL } from "../../client";
+import { requestJson } from "../api/request";
+import { useMutation } from "../hooks/useMutation";
+import { useDialog } from "../hooks/useDialog";
+import { matchesSearch } from "../utils/search";
 import toast from "react-hot-toast";
 
-function Customers(){
-   const [customer, setCustomer] = useState([]);
-   const [searchTerm, setSearchTerm] = useState("");
-   const [filteredBy, setFilteredBy] = useState("date")
-   const [selectedCustomer, setSelectedCustomer] = useState(null)
-   const [editData, setEditData] = useState(null)
-   const [deleteError, setDeleteError] = useState("")
-   const [showAddModel, setShowAddModel] = useState(false)
-   const [newCustomer,setNewCustomer] = useState({
-    customerId:"",
-    customerName:"",
-    customerPhoneNumber:""
-   })
-   const [loading, setLoading] = useState(false);
-   const [loaded, setLoaded] = useState(false);
-   const [isSaving, setIsSaving] = useState(false);
-   const [isEditing, setIsEditing] = useState(false);
+const EMPTY_FORM = { customerName: "", customerPhoneNumber: "" };
 
-    const fetchCustomer = async () => {
-        setLoading(true);
-        try {
-            const response = await apiFetch(`${API_URL}/api/customer`);
-            const data = await response.json();
-            setCustomer(Array.isArray(data) ? data : []);
-            setLoaded(true);
-        } catch {
-            toast.error("Failed to load customers");
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const sortedCustomer = [...customer].sort((a, b) => {
-        if (filteredBy === "name") {
-          return (a.customerName || "").localeCompare(b.customerName || "");
-        } else if (filteredBy === "phone-number") {
-          return String(a.customerPhoneNumber || "").localeCompare(String(b.customerPhoneNumber || ""));
-        }
-    return 0;
-    });
-
-    return(
-        <div>
-            <div className={styles.top}>
-                <div>
-                    <h1 className={styles.title}>Customers</h1>
-                </div>
-                <div className={styles.topActions}>
-                    <button type="button" className={styles.secondaryButton} onClick={fetchCustomer} disabled={loading}>{loading ? "Loading..." : "Refresh"}</button>
-                    <button type="button" className={styles.addButton} onClick={()=>{setShowAddModel(true)}}>Add customer</button>
-                </div>
-                    {showAddModel && (
-                    <div className={styles.overlay}>
-                        <div className={styles.model}>
-                            <button type="button" onClick={() => {
-                                if (isSaving) return;
-                                setShowAddModel(false);
-                                setNewCustomer({ customerId:"", customerName: "", customerPhoneNumber: "" });
-                            }} className={styles.closeBtn} disabled={isSaving}>
-                                <FaTimes/>
-                            </button>
-                            <label htmlFor="customerId">Customer ID</label>
-                            <input id="customerId" value={newCustomer.customerId} onChange={(e) => setNewCustomer({...newCustomer, customerId: e.target.value})} />
-
-                            <label htmlFor="Name">Customer Name</label>
-                            <input id="Name" value={newCustomer.customerName} onChange={(e) => setNewCustomer({...newCustomer, customerName: e.target.value})} />
-
-                            <label htmlFor="phone_number">Phone Number</label>
-                            <input id="phone_number" value={newCustomer.customerPhoneNumber} onChange={(e) => setNewCustomer({...newCustomer, customerPhoneNumber: e.target.value})}/>
-
-                            <button type="submit" className={styles.submit} disabled={isSaving} onClick={async ()=>{
-                                if (isSaving) return;
-                                setIsSaving(true);
-                                try {
-                                    const res = await apiFetch(`${API_URL}/api/customer`,{
-                                            method: 'POST',
-                                            headers: { 'Content-Type': 'application/json' },
-                                            body: JSON.stringify(newCustomer)
-                                    });
-                                    const data = await res.json().catch(() => ({}));
-                                    if (!res.ok) {
-                                        throw new Error(data.message || "Failed to add data");
-                                    }
-                                    setShowAddModel(false)
-                                    setNewCustomer({ customerId:"", customerName: "", customerPhoneNumber: "" });
-                                    await fetchCustomer();
-                                    toast.success("Customer added successfully")
-                                } catch (err) {
-                                    toast.error(err.message);
-                                } finally {
-                                    setIsSaving(false);
-                                }
-                            }}>{isSaving ? "Saving..." : "Save"}</button>
-                        </div>
-                    </div>
-                    )}
-            </div>
-
-            <div className={styles.adjust}>
-                <input type="text" placeholder="Search..." className={styles.search} onChange={(e)=>setSearchTerm(e.target.value)}/>
-                <select className={styles.filter} onChange={(e)=>setFilteredBy(e.target.value)}>
-                    <option value="">Sort by</option>
-                    <option value="phone-number">Phone Number</option>
-                    <option value="name">Name</option>
-                </select>
-            </div>
-            <table className={styles.table}>
-                <thead className={styles.header}>
-                    <tr>
-                        <th className={styles.names}>Name</th>
-                        <th className={styles.names}>Phone Number</th>
-                    </tr>
-                </thead>
-                <tbody className={styles.body}>
-                    {sortedCustomer.filter(item => (item.customerName || "").toLowerCase().includes(searchTerm.toLowerCase()))
-                    .map(item=>(
-                    <tr key={item.customerId} onClick={() => {
-                        if (Number(item.customerId) === 0) {
-                            toast("Walk-in Customer is a system record");
-                            return;
-                        }
-                        setSelectedCustomer(item);setEditData(item); setDeleteError("");
-                    }}>
-                    <td className={styles.att}>{item.customerName}{Number(item.customerId) === 0 && " (system)"}</td>
-                    <td className={styles.att}>{item.customerPhoneNumber}</td>
-                    </tr>
-                    ))}
-                </tbody>
-            </table>
-            {!loading && loaded && customer.length === 0 && <p className={styles.emptyState}>No customers found.</p>}
-            {!loaded && !loading && <p className={styles.emptyState}>Click Refresh to load customers.</p>}
-            {
-                selectedCustomer && editData && (
-                    <div className={styles.overlay}>
-                        <div className={styles.model}>
-                            <button type="button" onClick={() => { if (isEditing) return; setSelectedCustomer(null); }}  className={styles.closeBtn} disabled={isEditing}>
-                                <FaTimes/>
-                            </button>
-                            <label htmlFor="editCustomerId">Customer ID</label>
-                            <input id="editCustomerId" value={editData.customerId} disabled />
-
-                            <label htmlFor="editName">Customer Name</label>
-                            <input id="editName" value={editData.customerName || ""} onChange={(e) => setEditData({...editData, customerName: e.target.value})} />
-
-                            <label htmlFor="editPhone">Phone Number</label>
-                            <input id="editPhone" value={editData.customerPhoneNumber || ""} onChange={(e) => setEditData({...editData, customerPhoneNumber: e.target.value})} />
-
-                            {deleteError && <p style={{ color: "#E53935", fontSize: "14px" }}>{deleteError}</p>}
-
-                            <div className={styles.modelButton}>
-                                <button type="submit" className={styles.submit} disabled={isEditing}
-                                        onClick={async () => {
-                                        if (isEditing) return;
-                                        setIsEditing(true);
-                                        try {
-                                            const res = await apiFetch(`${API_URL}/api/customer/${editData.customerId}`, {
-                                                method: 'PUT',
-                                                headers: { 'Content-Type': 'application/json' },
-                                                body: JSON.stringify(editData)
-                                            });
-                                            const data = await res.json().catch(() => ({}));
-                                            if (!res.ok) {
-                                                throw new Error(data.message || "Failed to edit customer data");
-                                            }
-                                            setSelectedCustomer(null)
-                                            await fetchCustomer();
-                                            toast.success("Customer edited successfully")
-                                        } catch (err) {
-                                            toast.error(err.message);
-                                        } finally {
-                                            setIsEditing(false);
-                                        }
-                                        }}>
-                                        {isEditing ? "Saving..." : "Edit"}</button>
-                                <button type="button" className={styles.delete}
-                                onClick={()=>{
-                                    setDeleteError("This customer cannot be deleted because they have associated sales records.")
-                                }}
-                                >Delete</button>
-                            </div>
-                        </div>
-                    </div>
-                )
-            }
-        </div>
-    )
+function isArchived(item) {
+  return item?.isActive !== undefined && Number(item.isActive) === 0;
 }
 
-export default Customers
+function Customers() {
+  const [customer, setCustomer] = useState([]);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [sortBy, setSortBy] = useState("name");
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [editData, setEditData] = useState(null);
+  const [showAddModel, setShowAddModel] = useState(false);
+  const [newCustomer, setNewCustomer] = useState(EMPTY_FORM);
+  const [confirmAction, setConfirmAction] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [readError, setReadError] = useState("");
+  const readAbortRef = useRef(null);
+  const formMutation = useMutation();
+  const archiveMutation = useMutation();
+
+  useEffect(() => {
+    return () => readAbortRef.current?.abort();
+  }, []);
+
+  const fetchCustomer = async (withArchived = includeArchived) => {
+    readAbortRef.current?.abort();
+    const controller = new AbortController();
+    readAbortRef.current = controller;
+    setLoading(true);
+    setReadError("");
+    try {
+      const data = await requestJson(
+        `${API_URL}/api/customer${withArchived ? "?includeArchived=true" : ""}`,
+        { signal: controller.signal }
+      );
+      if (controller.signal.aborted) return;
+      setCustomer(Array.isArray(data) ? data : []);
+      setLoaded(true);
+    } catch (error) {
+      if (error?.aborted || controller.signal.aborted) return;
+      setReadError(
+        "Could not load customers. Check the connection, then press Refresh."
+      );
+      toast.error("Failed to load customers");
+    } finally {
+      if (readAbortRef.current === controller) {
+        readAbortRef.current = null;
+        setLoading(false);
+      }
+    }
+  };
+
+  const toggleArchived = (event) => {
+    const next = event.target.checked;
+    setIncludeArchived(next);
+    void fetchCustomer(next);
+  };
+
+  const visibleCustomer = useMemo(() => {
+    return [...customer]
+      .filter((item) =>
+        matchesSearch(searchTerm, [
+          item.customerName,
+          item.customerPhoneNumber,
+          item.customerId,
+        ])
+      )
+      .sort((a, b) => {
+        if (sortBy === "phone-number") {
+          return String(a.customerPhoneNumber || "").localeCompare(
+            String(b.customerPhoneNumber || "")
+          );
+        }
+        return (a.customerName || "").localeCompare(b.customerName || "");
+      });
+  }, [customer, searchTerm, sortBy]);
+
+  const openEdit = (item) => {
+    if (Number(item.customerId) === 0) {
+      toast("Walk-in Customer is a system record");
+      return;
+    }
+    formMutation.reset();
+    archiveMutation.reset();
+    setConfirmAction("");
+    setSelectedCustomer(item);
+    setEditData(item);
+  };
+
+  const closeEdit = () => {
+    if (formMutation.pending || archiveMutation.pending) return;
+    setSelectedCustomer(null);
+    setEditData(null);
+    setConfirmAction("");
+  };
+
+  const closeAddModal = () => {
+    if (formMutation.pending) return;
+    setShowAddModel(false);
+    setNewCustomer(EMPTY_FORM);
+  };
+  const addDialogRef = useDialog(showAddModel, closeAddModal, formMutation.pending);
+
+  const saveNew = async () => {
+    const result = await formMutation.run(`${API_URL}/api/customer`, {
+      method: "POST",
+      body: newCustomer,
+      requestPrefix: "customer-create",
+    });
+    if (!result.ok) return;
+    setShowAddModel(false);
+    setNewCustomer(EMPTY_FORM);
+    await fetchCustomer();
+    toast.success("Customer added successfully");
+  };
+
+  const saveEdit = async () => {
+    const result = await formMutation.run(
+      `${API_URL}/api/customer/${editData.customerId}`,
+      {
+        method: "PUT",
+        body: editData,
+        requestPrefix: "customer-update",
+      }
+    );
+    if (!result.ok) return;
+    setSelectedCustomer(null);
+    setEditData(null);
+    await fetchCustomer();
+    toast.success("Customer updated successfully");
+  };
+
+  const archiveCustomer = async () => {
+    const result = await archiveMutation.run(
+      `${API_URL}/api/customer/${editData.customerId}`,
+      { method: "DELETE", requestPrefix: "customer-archive" }
+    );
+    if (!result.ok) return;
+    setConfirmAction("");
+    setSelectedCustomer(null);
+    setEditData(null);
+    await fetchCustomer();
+    toast.success("Customer archived");
+  };
+
+  const restoreCustomer = async () => {
+    const result = await archiveMutation.run(
+      `${API_URL}/api/customer/${editData.customerId}/restore`,
+      { method: "POST", requestPrefix: "customer-restore" }
+    );
+    if (!result.ok) return;
+    setConfirmAction("");
+    setSelectedCustomer(null);
+    setEditData(null);
+    await fetchCustomer();
+    toast.success("Customer restored");
+  };
+
+  const busy = formMutation.pending || archiveMutation.pending;
+  const editDialogRef = useDialog(Boolean(selectedCustomer && editData), closeEdit, busy);
+
+  return (
+    <div>
+      <div className={styles.top}>
+        <div>
+          <h1 className={styles.title}>Customers</h1>
+        </div>
+        <div className={styles.topActions}>
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={() => void fetchCustomer()}
+            disabled={loading}
+            aria-busy={loading}
+          >
+            {loading ? "Loading..." : "Refresh"}
+          </button>
+          <button
+            type="button"
+            className={styles.addButton}
+            onClick={() => {
+              formMutation.reset();
+              setNewCustomer(EMPTY_FORM);
+              setShowAddModel(true);
+            }}
+          >
+            Add customer
+          </button>
+        </div>
+      </div>
+
+      <div className={styles.adjust}>
+        <input
+          type="text"
+          placeholder="Search name, phone, ID..."
+          className={styles.search}
+          value={searchTerm}
+          aria-label="Search customers"
+          onChange={(event) => setSearchTerm(event.target.value)}
+        />
+        <select
+          className={styles.filter}
+          value={sortBy}
+          aria-label="Sort customers"
+          onChange={(event) => setSortBy(event.target.value)}
+        >
+          <option value="name">Name</option>
+          <option value="phone-number">Phone number</option>
+        </select>
+        <label className={styles.checkLabel}>
+          <input
+            type="checkbox"
+            checked={includeArchived}
+            onChange={toggleArchived}
+          />
+          Include archived
+        </label>
+      </div>
+
+      {readError && (
+        <p className={styles.errorBanner} role="alert">
+          {readError}
+        </p>
+      )}
+
+      <div className={styles.tableWrap}>
+        <table className={styles.table}>
+          <thead className={styles.header}>
+            <tr>
+              <th className={styles.names}>Name</th>
+              <th className={styles.names}>Phone Number</th>
+            </tr>
+          </thead>
+          <tbody className={styles.body}>
+            {visibleCustomer.map((item) => (
+              <tr key={item.customerId} className={styles.row}>
+                <td className={styles.att}>
+                  <button
+                    type="button"
+                    className={styles.rowButton}
+                    onClick={() => openEdit(item)}
+                  >
+                    {item.customerName}
+                  </button>
+                  {Number(item.customerId) === 0 && (
+                    <span className={styles.badge}>System</span>
+                  )}
+                  {isArchived(item) && <span className={styles.badge}>Archived</span>}
+                </td>
+                <td className={styles.att}>{item.customerPhoneNumber}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {!loading && loaded && customer.length === 0 && (
+        <p className={styles.emptyState}>No customers found.</p>
+      )}
+      {!loading && loaded && customer.length > 0 && visibleCustomer.length === 0 && (
+        <p className={styles.emptyState}>No customers match your search.</p>
+      )}
+      {!loaded && !loading && (
+        <p className={styles.emptyState}>Click Refresh to load customers.</p>
+      )}
+
+      {showAddModel && (
+        <div className={styles.overlay}>
+          <div
+            ref={addDialogRef}
+            className={styles.model}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Add customer"
+            aria-busy={formMutation.pending}
+          >
+            <button
+              type="button"
+              onClick={closeAddModal}
+              className={styles.closeBtn}
+              disabled={formMutation.pending}
+              aria-label="Close"
+            >
+              <FaTimes />
+            </button>
+
+            <label htmlFor="new-customer-name">Customer Name</label>
+            <input
+              id="new-customer-name"
+              value={newCustomer.customerName}
+              onChange={(event) =>
+                setNewCustomer({ ...newCustomer, customerName: event.target.value })
+              }
+            />
+
+            <label htmlFor="new-customer-phone">Phone Number</label>
+            <input
+              id="new-customer-phone"
+              type="tel"
+              value={newCustomer.customerPhoneNumber}
+              onChange={(event) =>
+                setNewCustomer({
+                  ...newCustomer,
+                  customerPhoneNumber: event.target.value,
+                })
+              }
+            />
+
+            {formMutation.error && (
+              <p className={styles.errorBanner} role="alert">
+                {formMutation.error}
+              </p>
+            )}
+
+            <button
+              type="button"
+              className={styles.submit}
+              disabled={formMutation.pending}
+              onClick={() => void saveNew()}
+            >
+              {formMutation.pending ? "Saving..." : "Save"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {selectedCustomer && editData && (
+        <div className={styles.overlay}>
+          <div
+            ref={editDialogRef}
+            className={styles.model}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Customer details"
+            aria-busy={busy}
+          >
+            <button
+              type="button"
+              onClick={closeEdit}
+              className={styles.closeBtn}
+              disabled={busy}
+              aria-label="Close"
+            >
+              <FaTimes />
+            </button>
+
+            <label htmlFor="edit-customer-id">Customer ID</label>
+            <input id="edit-customer-id" value={editData.customerId} disabled />
+
+            <label htmlFor="edit-customer-name">Customer Name</label>
+            <input
+              id="edit-customer-name"
+              value={editData.customerName || ""}
+              disabled={isArchived(editData) || busy}
+              onChange={(event) =>
+                setEditData({ ...editData, customerName: event.target.value })
+              }
+            />
+
+            <label htmlFor="edit-customer-phone">Phone Number</label>
+            <input
+              id="edit-customer-phone"
+              type="tel"
+              value={editData.customerPhoneNumber || ""}
+              disabled={isArchived(editData) || busy}
+              onChange={(event) =>
+                setEditData({
+                  ...editData,
+                  customerPhoneNumber: event.target.value,
+                })
+              }
+            />
+
+            {isArchived(editData) && (
+              <p className={styles.errorText}>
+                This customer is archived. Restore it before editing.
+              </p>
+            )}
+            {formMutation.error && (
+              <p className={styles.errorBanner} role="alert">
+                {formMutation.error}
+              </p>
+            )}
+            {archiveMutation.error && (
+              <p className={styles.errorBanner} role="alert">
+                {archiveMutation.error}
+              </p>
+            )}
+
+            {confirmAction ? (
+              <div className={styles.modelButton}>
+                <button
+                  type="button"
+                  className={styles.submit}
+                  disabled={archiveMutation.pending}
+                  onClick={() =>
+                    void (confirmAction === "archive"
+                      ? archiveCustomer()
+                      : restoreCustomer())
+                  }
+                >
+                  {archiveMutation.pending
+                    ? "Working..."
+                    : confirmAction === "archive"
+                      ? "Confirm archive"
+                      : "Confirm restore"}
+                </button>
+                <button
+                  type="button"
+                  className={styles.secondaryButton}
+                  disabled={archiveMutation.pending}
+                  onClick={() => setConfirmAction("")}
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <div className={styles.modelButton}>
+                {!isArchived(editData) && (
+                  <>
+                    <button
+                      type="button"
+                      className={styles.submit}
+                      disabled={busy}
+                      onClick={() => void saveEdit()}
+                    >
+                      {formMutation.pending ? "Saving..." : "Save changes"}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.delete}
+                      disabled={busy}
+                      onClick={() => setConfirmAction("archive")}
+                    >
+                      Archive
+                    </button>
+                  </>
+                )}
+                {isArchived(editData) && (
+                  <button
+                    type="button"
+                    className={styles.submit}
+                    disabled={busy}
+                    onClick={() => setConfirmAction("restore")}
+                  >
+                    Restore
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default Customers;

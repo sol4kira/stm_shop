@@ -1,4 +1,4 @@
-﻿    .addButton{
+    .addButton{
         min-height: 44px;
         font-size: 14px;
         font-weight: 700;
@@ -214,3 +214,138 @@
     .errorText { color: #c62828; font-size: 13px; }
     .emptyState { padding: 20px 10px; color: #666; text-align: center; }
     .inlineActions { display: flex; gap: 8px; align-items: center; }
+
+    .errorBanner {
+        margin: 0 0 14px;
+        padding: 10px 12px;
+        border: 1px solid #e7bcbc;
+        border-radius: 10px;
+        background: #fff5f5;
+        color: #b42318;
+        font-size: 13px;
+    }
+
+    .rowButton {
+        background: none;
+        border: none;
+        padding: 0;
+        font: inherit;
+        color: #1a1a1a;
+        text-align: left;
+        text-decoration: underline;
+        cursor: pointer;
+    }
+    .rowButton:hover { color: #b7791f; }
+
+    .badge {
+        display: inline-block;
+        margin-left: 8px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: #f1e6d0;
+        color: #6b5a3e;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+    }
+
+    .checkLabel {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        font-size: 14px;
+        color: #333;
+        cursor: pointer;
+    }
+
+    .historyList {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-height: 320px;
+        overflow-y: auto;
+    }
+    .historyRow {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding-bottom: 6px;
+        border-bottom: 1px solid #eee;
+        font-size: 14px;
+    }
+
+    .header { background: #fff6e3; }
+    .body { background: transparent; }
+
+    .modelHeder {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 6px;
+    }
+    .modelHeder h4 { margin: 0; font-size: 20px; color: #1a1a1a; }
+    .modelHeder button {
+        background: transparent;
+        border: none;
+        cursor: pointer;
+        width: 36px;
+        height: 36px;
+        display: grid;
+        place-items: center;
+        border-radius: 8px;
+        font-size: 18px;
+        color: #333;
+        padding: 0;
+    }
+    .modelHeder button:hover:not(:disabled) { background: #f3f3f3; }
+    .modelHeder button:disabled { opacity: 0.6; cursor: default; }
+
+    .modelForm {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    .model label.productName { font-size: 13px; font-weight: 600; color: #444; }
+    .proName {
+        min-height: 42px;
+        padding: 10px 12px;
+        border: 1px solid #d8ccb3;
+        border-radius: 10px;
+        font-size: 14px;
+        background: #fff;
+    }
+    .model textarea {
+        min-height: 84px;
+        padding: 10px 12px;
+        border: 1px solid #d8ccb3;
+        border-radius: 10px;
+        font: inherit;
+        font-size: 14px;
+        resize: vertical;
+        background: #fff;
+    }
+    .newProductSection {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 12px;
+        border: 1px solid #eadfca;
+        border-radius: 12px;
+        background: #fffaf0;
+        margin-top: 6px;
+    }
+    .saveNewBtn {
+        min-height: 42px;
+        padding: 10px 18px;
+        border-radius: 10px;
+        border: 1px solid #d8ccb3;
+        background: #fff;
+        color: #1a1a1a;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .saveNewBtn:hover:not(:disabled) { background: #f6f1e8; }
+    .saveNewBtn:disabled { opacity: 0.6; cursor: default; }

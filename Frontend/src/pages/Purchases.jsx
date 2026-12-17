@@ -1,11 +1,13 @@
-﻿import { useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import styles from "./product.module.css";
 import purchaseStyle from "./sales.module.css";
 import { FaTimes, FaTrash } from "react-icons/fa";
-import { API_URL, apiFetch } from "../../client";
+import { API_URL } from "../../client";
+import { requestJson } from "../api/request";
+import { useMutation } from "../hooks/useMutation";
+import { useDialog } from "../hooks/useDialog";
 import { matchesSearch } from "../utils/search";
 import { centsToNumber, toCents } from "../utils/money";
-import { createRequestId } from "../utils/requestId";
 import toast from "react-hot-toast";
 
 function Purchase(){
@@ -23,52 +25,97 @@ function Purchase(){
     const [supplier, setSupplier] = useState([]);
     const [credit, setCredit] = useState({ purchaseCreditAmount: "", purchaseCreditDueDate: "" });
     const [showNewProduct, setShowNewProduct] = useState(false);
-    const [isSubmitting, setIsSubmitting] = useState(false);
-    const [isSavingProduct, setIsSavingProduct] = useState(false);
     const [loading, setLoading] = useState(false);
     const [loaded, setLoaded] = useState(false);
     const [detailsLoadingId, setDetailsLoadingId] = useState(null);
+    const [readError, setReadError] = useState("");
+    const readAbortRef = useRef(null);
+    const detailAbortRef = useRef(null);
+    const purchaseMutation = useMutation();
+    const productMutation = useMutation();
+    const isSubmitting = purchaseMutation.pending;
+    const isSavingProduct = productMutation.pending;
+
+    useEffect(() => {
+        return () => {
+            readAbortRef.current?.abort();
+            detailAbortRef.current?.abort();
+        };
+    }, []);
 
     const fetchPurchase = async () => {
+        readAbortRef.current?.abort();
+        const controller = new AbortController();
+        readAbortRef.current = controller;
         setLoading(true);
+        setReadError("");
         try {
-            const response = await apiFetch(`${API_URL}/api/purchase`);
-            const data = await response.json();
+            const data = await requestJson(`${API_URL}/api/purchase`, {
+                signal: controller.signal,
+            });
+            if (controller.signal.aborted) return;
             setPurchase(Array.isArray(data) ? data : []);
             setLoaded(true);
-        } catch {
+        } catch (error) {
+            if (error?.aborted || controller.signal.aborted) return;
+            setReadError("Could not load purchases. Check the connection, then press Refresh.");
             toast.error("Failed to load purchases");
         } finally {
-            setLoading(false);
+            if (readAbortRef.current === controller) {
+                readAbortRef.current = null;
+                setLoading(false);
+            }
         }
     };
     const fetchProducts = async () => {
         try {
-            const res = await apiFetch(`${API_URL}/api/products`);
-            const data = await res.json();
+            const data = await requestJson(`${API_URL}/api/products`);
             setProduct(Array.isArray(data) ? data : []);
-        } catch { toast.error("Failed to load products"); }
+        } catch (error) {
+            if (error?.aborted) return;
+            toast.error("Failed to load products");
+        }
     };
     const fetchSuppliers = async () => {
         try {
-            const res = await apiFetch(`${API_URL}/api/supplier`);
-            const data = await res.json();
+            const data = await requestJson(`${API_URL}/api/supplier`);
             setSupplier(Array.isArray(data) ? data : []);
-        } catch { toast.error("Failed to load suppliers"); }
+        } catch (error) {
+            if (error?.aborted) return;
+            toast.error("Failed to load suppliers");
+        }
     };
     const refreshAll = async () => { await Promise.all([fetchPurchase(), fetchProducts(), fetchSuppliers()]); };
-    const openAddModel = async () => { setShowAddModel(true); await Promise.all([fetchProducts(), fetchSuppliers()]); };
+    const openAddModel = async () => {
+        purchaseMutation.reset();
+        productMutation.reset();
+        resetForm();
+        setShowAddModel(true);
+        await Promise.all([fetchProducts(), fetchSuppliers()]);
+    };
 
     const handleItemChange = (index, field, value) => {
-        const newItems = [...items];
-        newItems[index][field] = value;
-        if (field === "productId") {
-            const selected = product.find(p => String(p.productId) === String(value));
-            newItems[index].purchasePrice = selected ? Number(selected.productPurchasingPrice ?? 0) : "";
-        }
-        setItems(newItems);
+        setItems((prev) =>
+            prev.map((item, i) => {
+                if (i !== index) return item;
+                if (field === "productId") {
+                    const selected = product.find(p => String(p.productId) === String(value));
+                    return {
+                        ...item,
+                        productId: value,
+                        purchasePrice: selected ? Number(selected.productPurchasingPrice ?? 0) : "",
+                    };
+                }
+                return { ...item, [field]: value };
+            })
+        );
     };
-    const closeModal = () => { if (isSubmitting) return; setShowAddModel(false); };
+    const closeModal = () => {
+        if (isSubmitting || isSavingProduct) return;
+        setShowAddModel(false);
+        purchaseMutation.reset();
+    };
+    const purchaseDialogRef = useDialog(showAddModel, closeModal, isSubmitting || isSavingProduct);
     const resetForm = () => {
         setItems([{ productId: "", quantity: "", purchasePrice: "" }]);
         setSupplierId("");
@@ -77,35 +124,38 @@ function Purchase(){
         setShowNewProduct(false);
     };
 
+    const productRows = items.filter(item => item.productId);
+    const validItems = productRows.filter(item => {
+        const quantity = Number(item.quantity);
+        return Number.isInteger(quantity) && quantity > 0 && toCents(item.purchasePrice) !== null;
+    });
+    const hasItemError = productRows.some(item => {
+        const quantity = Number(item.quantity);
+        return !(Number.isInteger(quantity) && quantity > 0 && toCents(item.purchasePrice) !== null);
+    });
+
     const handleSubmit = async () => {
-        if (isSubmitting || hasPaymentError || hasCreditError || hasSupplierError) return;
-        const validItems = items.filter(i => i.productId && i.quantity && i.purchasePrice !== "");
+        if (isSubmitting || hasItemError || hasPaymentError || hasCreditError || hasSupplierError) return;
         if (validItems.length === 0) { toast.error("Add at least one valid item"); return; }
-        setIsSubmitting(true);
-        try {
-            const requestId = createRequestId("purchase");
-            const res = await apiFetch(`${API_URL}/api/purchase`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    supplierId: Number(supplierId || 0),
-                    items: validItems.map((i) => ({ productId: i.productId, quantity: Number(i.quantity), purchasePrice: i.purchasePrice })),
-                    payment: { purchasePaymentType: payment.purchasePaymentType, purchasePaymentAmount: centsToNumber(paidCents) },
-                    credit: { purchaseCreditDueDate: credit.purchaseCreditDueDate },
-                    requestId,
-                })
-            });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(data.message || "Failed to create purchase");
-            setShowAddModel(false);
-            resetForm();
-            await fetchPurchase();
-            toast.success(data.idempotent ? "Purchase already recorded" : "Purchase created successfully");
-        } catch (err) {
-            toast.error(err.message || "Failed to create purchase");
-        } finally {
-            setIsSubmitting(false);
+        const result = await purchaseMutation.run(`${API_URL}/api/purchase`, {
+            method: "POST",
+            body: {
+                supplierId: Number(supplierId || 0),
+                items: validItems.map((i) => ({ productId: i.productId, quantity: Number(i.quantity), purchasePrice: i.purchasePrice })),
+                payment: { purchasePaymentType: payment.purchasePaymentType, purchasePaymentAmount: centsToNumber(paidCents) },
+                credit: { purchaseCreditDueDate: credit.purchaseCreditDueDate },
+            },
+            requestPrefix: "purchase",
+        });
+        if (!result.ok) {
+            if (!result.aborted && !result.skipped) toast.error(result.error);
+            return;
         }
+        setShowAddModel(false);
+        resetForm();
+        purchaseMutation.reset();
+        await fetchPurchase();
+        toast.success(result.data?.idempotent ? "Purchase already recorded" : "Purchase created successfully");
     };
 
     // Totals are summed in cents so 10.10 * 3 is exactly 30.30.
@@ -127,18 +177,52 @@ function Purchase(){
     const hasSupplierError = Number(supplierId || 0) <= 0;
     const hasCreditError = payment.purchasePaymentType === "credit" && !credit.purchaseCreditDueDate;
 
+    const closeDetails = () => {
+        detailAbortRef.current?.abort();
+        setSelectedPurchase(null);
+    };
+    const detailsDialogRef = useDialog(Boolean(selectedPurchase), closeDetails, false);
+
     const openDetails = async (purchaseId) => {
+        detailAbortRef.current?.abort();
+        const controller = new AbortController();
+        detailAbortRef.current = controller;
         setDetailsLoadingId(purchaseId);
         try {
-            const res = await apiFetch(`${API_URL}/api/purchase/${purchaseId}`);
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.message || "Failed to load purchase details");
+            const data = await requestJson(`${API_URL}/api/purchase/${purchaseId}`, {
+                signal: controller.signal,
+            });
+            if (controller.signal.aborted) return;
             setSelectedPurchase(data);
-        } catch (err) {
-            toast.error(err.message || "Failed to load purchase details");
+            if (product.length === 0) void fetchProducts();
+            if (supplier.length === 0) void fetchSuppliers();
+        } catch (error) {
+            if (error?.aborted || controller.signal.aborted) return;
+            toast.error(error.message || "Failed to load purchase details");
         } finally {
-            setDetailsLoadingId(null);
+            if (detailAbortRef.current === controller) {
+                detailAbortRef.current = null;
+                setDetailsLoadingId(null);
+            }
         }
+    };
+
+    const saveNewProduct = async () => {
+        const result = await productMutation.run(`${API_URL}/api/products`, {
+            method: "POST",
+            body: newProduct,
+            requestPrefix: "product-inline",
+        });
+        if (!result.ok) {
+            if (!result.aborted && !result.skipped) toast.error(result.error);
+            return;
+        }
+        const createdId = result.data?.product_id ?? result.data?.productId;
+        setProduct((prev) => [...prev, { ...newProduct, productId: createdId }]);
+        setNewProduct({ productName: "", color: "", productType: "", productDescription: "", productPurchasingPrice: 0, productSellingPrice: 0, productQuantity: 0 });
+        setShowNewProduct(false);
+        productMutation.reset();
+        toast.success("Product added");
     };
 
     const sortedPurchases = [...purchase].sort((a, b) => {
@@ -168,20 +252,20 @@ function Purchase(){
                     <h1 className={styles.title}>Purchases</h1>
                 </div>
                 <div className={styles.topActions}>
-                    <button type="button" className={styles.secondaryButton} onClick={refreshAll} disabled={loading}>{loading ? "Loading..." : "Refresh"}</button>
+                    <button type="button" className={styles.secondaryButton} onClick={refreshAll} disabled={loading} aria-busy={loading}>{loading ? "Loading..." : "Refresh"}</button>
                     <button type="button" className={styles.addButton} onClick={openAddModel}>Add purchase</button>
                 </div>
             </div>
 
             <div className={styles.adjust}>
-                <input type="text" placeholder="Search supplier, date, amount..." className={styles.search} value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)}/>
-                <select className={styles.filter} value={filteredBy} onChange={(e) => setFilteredBy(e.target.value)}>
+                <input type="text" placeholder="Search supplier, date, amount..." aria-label="Search purchases" className={styles.search} value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)}/>
+                <select className={styles.filter} value={filteredBy} aria-label="Sort purchases" onChange={(e) => setFilteredBy(e.target.value)}>
                     <option value="date">Sort by date</option>
                     <option value="name">Supplier</option>
                     <option value="amount">Amount</option>
                     <option value="id">ID</option>
                 </select>
-                <select className={styles.filter} value={paymentFilter} onChange={(e) => setPaymentFilter(e.target.value)}>
+                <select className={styles.filter} value={paymentFilter} aria-label="Filter by payment type" onChange={(e) => setPaymentFilter(e.target.value)}>
                     <option value="">All payments</option>
                     <option value="cash">Cash</option>
                     <option value="mobile_banking">Mobile Banking</option>
@@ -189,11 +273,13 @@ function Purchase(){
                 </select>
             </div>
 
+            {readError && <p className={styles.errorBanner} role="alert">{readError}</p>}
+
             {showAddModel && <div className={styles.overlay}>
-                <div className={styles.model}>
+                <div ref={purchaseDialogRef} className={styles.model} role="dialog" aria-modal="true" aria-label="Add purchase" aria-busy={isSubmitting || isSavingProduct}>
                     <div className={styles.modelHeder}>
                         <h4>Add purchase</h4>
-                        <button onClick={closeModal} type="button" disabled={isSubmitting}><FaTimes/></button>
+                        <button onClick={closeModal} type="button" disabled={isSubmitting || isSavingProduct} aria-label="Close"><FaTimes/></button>
                     </div>
                     <div className={styles.modelForm}>
                         <label className={styles.productName} htmlFor="name">Supplier Name</label>
@@ -232,20 +318,8 @@ function Purchase(){
                                     <input type="number" placeholder="Purchase Price" value={newProduct.productPurchasingPrice} onChange={(e) => setNewProduct({...newProduct, productPurchasingPrice: e.target.value})} />
                                     <input type="number" placeholder="Selling Price" value={newProduct.productSellingPrice} onChange={(e) => setNewProduct({...newProduct, productSellingPrice: e.target.value})} />
                                     <input type="number" placeholder="Quantity" value={newProduct.productQuantity} onChange={(e) => setNewProduct({...newProduct, productQuantity: e.target.value})} />
-                                    <button type="button" className={styles.saveNewBtn} disabled={isSavingProduct} onClick={async () => {
-                                        if (isSavingProduct) return;
-                                        setIsSavingProduct(true);
-                                        try {
-                                            const res = await apiFetch(`${API_URL}/api/products`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(newProduct) });
-                                            const data = await res.json().catch(()=>({}));
-                                            if (!res.ok) throw new Error(data.message || "Failed to add product");
-                                            setProduct((prev)=>[...prev, { ...newProduct, productId: data.product_id }]);
-                                            setNewProduct({ productName: "", color: "", productType: "", productDescription: "", productPurchasingPrice: 0, productSellingPrice: 0, productQuantity: 0 });
-                                            setShowNewProduct(false);
-                                            toast.success("Product added");
-                                        } catch (err) { toast.error(err.message || "Failed to add product"); }
-                                        finally { setIsSavingProduct(false); }
-                                    }}>{isSavingProduct ? "Saving..." : "Save product"}</button>
+                                    <button type="button" className={styles.saveNewBtn} disabled={isSavingProduct} onClick={() => void saveNewProduct()}>{isSavingProduct ? "Saving..." : "Save product"}</button>
+                                    {productMutation.error && <p className={styles.errorBanner} role="alert">{productMutation.error}</p>}
                                 </div>
                             )}
                         </div>
@@ -266,12 +340,14 @@ function Purchase(){
                                 <input type="date" id="DueDate" value={credit.purchaseCreditDueDate} onChange={(e) => setCredit({...credit, purchaseCreditDueDate: e.target.value})} />
                             </div>
                         )}
+                        {hasItemError && <p style={{ color: "#b42318", fontSize: "12px" }}>Each item needs a whole quantity above 0 and a valid price</p>}
                         {hasPaymentError && <p style={{ color: "#b42318", fontSize: "12px" }}>{payment.purchasePaymentType === "credit" ? `Paid amount cannot exceed the total (${totalAmount})` : `Paid amount must equal total amount (${totalAmount})`}</p>}
                         {hasSupplierError && <p style={{ color: "#b42318", fontSize: "12px" }}>Select the supplier for this purchase</p>}
                         {hasCreditError && <p style={{ color: "#b42318", fontSize: "12px" }}>A credit purchase needs a due date</p>}
+                        {purchaseMutation.error && <p className={styles.errorBanner} role="alert">{purchaseMutation.error}</p>}
                         <p className={purchaseStyle.total}>Total: {totalAmount} birr</p>
                     </div>
-                    <button type="button" className={purchaseStyle.submit} disabled={isSubmitting || hasPaymentError || hasCreditError || hasSupplierError} onClick={handleSubmit}>{isSubmitting ? "Saving..." : "Save purchase"}</button>
+                    <button type="button" className={purchaseStyle.submit} disabled={isSubmitting || hasItemError || hasPaymentError || hasCreditError || hasSupplierError} onClick={handleSubmit}>{isSubmitting ? "Saving..." : "Save purchase"}</button>
                 </div>
             </div>}
 
@@ -287,8 +363,12 @@ function Purchase(){
                 </thead>
                 <tbody className={styles.body}>
                     {visiblePurchases.map(item=>(
-                        <tr key={item.purchaseId} onClick={() => openDetails(item.purchaseId)} style={{ cursor: "pointer" }}>
-                            <td className={styles.att}>{item.purchaseId}</td>
+                        <tr key={item.purchaseId} className={styles.row}>
+                            <td className={styles.att}>
+                                <button type="button" className={styles.rowButton} onClick={() => openDetails(item.purchaseId)}>
+                                    {item.purchaseId}
+                                </button>
+                            </td>
                             <td className={styles.att}>{item.supplierName || "—"}</td>
                             <td className={styles.att}>{item.purchaseDate}{detailsLoadingId === item.purchaseId ? " (loading...)" : ""}</td>
                             <td className={styles.att}>{item.purchaseTotalAmount}</td>
@@ -303,8 +383,8 @@ function Purchase(){
 
             {selectedPurchase && (
                 <div className={styles.overlay}>
-                    <div className={styles.model}>
-                        <button onClick={() => setSelectedPurchase(null)} className={styles.closeBtn} type="button"><FaTimes/></button>
+                    <div ref={detailsDialogRef} className={styles.model} role="dialog" aria-modal="true" aria-label="Purchase details">
+                        <button onClick={closeDetails} className={styles.closeBtn} type="button" aria-label="Close"><FaTimes/></button>
                         <h3>Purchase details</h3>
                         <div className={styles.modelForm}>
                             <label>Purchase date</label>
@@ -324,7 +404,7 @@ function Purchase(){
                                 {(selectedPurchase.items || []).map((item, index) => {
                                     const prod = product.find(p => String(p.productId) === String(item.ProductId));
                                     return (
-                                        <div key={index} className={purchaseStyle.productCard}>
+                                        <div key={`${item.ProductId}-${index}`} className={purchaseStyle.productCard}>
                                             <p className={purchaseStyle.productName}>{prod?.productName || `Product #${item.ProductId}`}</p>
                                             <div className={purchaseStyle.productDetails}>
                                                 <span>Qty: {item.quantity}</span>

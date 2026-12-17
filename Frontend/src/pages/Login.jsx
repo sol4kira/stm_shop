@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
-import { API_URL, apiFetch } from "../../client";
+import { API_URL } from "../../client";
+import { requestJson } from "../api/request";
 import { setCsrfToken } from "../utils/auth";
 import styles from "./login.module.css";
 
@@ -37,47 +38,54 @@ function Login({ onAuthenticated }) {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    // Ref guard blocks a second submit in the same tick before the disabled
+    // state has a chance to apply.
+    if (submittingRef.current) return;
     const trimmedUsername = username.trim();
     if (!trimmedUsername || !password) {
       setError("Enter your username and password.");
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     setError("");
 
     try {
-      const response = await apiFetch(`${API_URL}/api/auth/login`, {
+      const data = await requestJson(`${API_URL}/api/auth/login`, {
         method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: trimmedUsername, password }),
+        body: { username: trimmedUsername, password },
       });
-      const data = await response.json().catch(() => ({}));
 
-      if (response.ok && typeof data.csrfToken === "string") {
-        setCsrfToken(data.csrfToken);
-        onAuthenticated({
-          shopkeeperId: data.shopkeeperId,
-          username: data.username,
-          csrfToken: data.csrfToken,
-        });
+      if (typeof data?.csrfToken !== "string") {
+        setError("Unable to sign in right now. Please try again.");
         return;
       }
 
-      if (response.status === 429) {
+      setCsrfToken(data.csrfToken);
+      onAuthenticated({
+        shopkeeperId: data.shopkeeperId,
+        username: data.username,
+        csrfToken: data.csrfToken,
+      });
+    } catch (err) {
+      if (err?.status === 429) {
         setError("Too many attempts. Please wait a few minutes and try again.");
-      } else if (response.status === 400 || response.status === 401) {
+      } else if (err?.status === 400 || err?.status === 401) {
         setError("Invalid username or password.");
-      } else {
+      } else if (err?.timedOut) {
+        setError("The sign-in request timed out. Please try again.");
+      } else if (err?.status) {
         setError("Unable to sign in right now. Please try again.");
+      } else {
+        setError("Unable to reach the server. Check your connection and try again.");
       }
-    } catch {
-      setError("Unable to reach the server. Check your connection and try again.");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

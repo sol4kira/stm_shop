@@ -51,6 +51,8 @@ test('getAllSale returns the customer name and lists the newest sale first', asy
   assert.match(calls[0], /LEFT JOIN\s+customer/i);
   assert.match(calls[0], /customerName/);
   assert.match(calls[0], /ORDER BY\s+s\.saleId\s+DESC/i);
+  assert.match(calls[0], /AS salePaidAmount/);
+  assert.match(calls[0], /AS saleCreditRemaining/);
   assert.equal(res.body[0].customerName, 'Walk-in Customer');
 });
 

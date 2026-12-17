@@ -169,6 +169,7 @@ function Dashboard() {
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(null);
+  const [today, setToday] = useState(() => new Date());
   const inFlightRef = useRef(false);
   const abortRef = useRef(null);
   const navigate = useNavigate();
@@ -216,7 +217,9 @@ function Dashboard() {
 
       const loadedCount = Object.keys(nextData).length;
       if (loadedCount > 0) {
-        setLastUpdated(new Date());
+        const now = new Date();
+        setLastUpdated(now);
+        setToday(now);
       } else {
         toast.error("Could not reach the server");
       }
@@ -235,7 +238,6 @@ function Dashboard() {
 
   const hasLoaded = Object.values(data).some((value) => value !== null);
   const failedSections = SECTIONS.filter((section) => errors[section.key]).map((section) => section.label);
-  const today = useMemo(() => new Date(), []);
   const ethiopianDate = formatEthiopianDate(today);
   const gregorianDate = formatGregorianToday(today);
 

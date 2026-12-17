@@ -85,6 +85,10 @@ test('report details use a half-open range, bounded limit, and dedupe payments',
     assert.deepEqual(detailQuery.params.slice(-2), [500, 0]);
     assert.ok(!/LEFT JOIN\s+\w*_payment/i.test(detailQuery.sql), 'detail rows must not duplicate per payment');
     assert.ok(!/\bYEAR\(|DATE_FORMAT\(|DATE\(\s*saleDate/i.test(detailQuery.sql));
+    if (name === 'salesControllers') {
+      assert.match(detailQuery.sql, /AS salePaidAmount/);
+      assert.match(detailQuery.sql, /AS saleCreditRemaining/);
+    }
   }
 });
 

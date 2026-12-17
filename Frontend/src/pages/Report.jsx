@@ -13,11 +13,15 @@ import dayjs from "dayjs";
 import "@mantine/core/styles.css";
 import "@mantine/dates/styles.css";
 import { FaTimes } from "react-icons/fa";
-import * as XLSX from "xlsx";
-import { API_URL, apiFetch } from "../../client";
+import { API_URL } from "../../client";
+import { requestJson } from "../api/request";
+import { useDialog } from "../hooks/useDialog";
 import { getEthiopianYearOptions } from "../utils/ethiopianYears";
 import { getReportDateRange } from "../utils/reportDates";
 import { formatMoney } from "../utils/money";
+import { buildCsv } from "../utils/csv";
+import { getSalePaymentStatus } from "../utils/saleStatus";
+import { collectReportRows, downloadCsvFile } from "../utils/reportExport";
 import toast from "react-hot-toast";
 
 const PRESET_FILTERS = [
@@ -28,14 +32,28 @@ const PRESET_FILTERS = [
 
 const datePopoverProps = { position: "bottom-start", withinPortal: true };
 
-async function fetchJson(url, options) {
-  const response = await apiFetch(url, options);
-  if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({}));
-    throw new Error(errorBody.message || `Request failed (${response.status})`);
-  }
-  return response.json();
-}
+const SALES_EXPORT_COLUMNS = [
+  { label: "Sale ID", value: "saleId" },
+  { label: "Customer name", value: (row) => row.customerName || "Walk-in" },
+  {
+    label: "Date",
+    value: (row) => (row.saleDate ? dayjs(row.saleDate).format("YYYY-MM-DD") : ""),
+  },
+  { label: "Total amount", value: "saleTotalAmount" },
+  { label: "Payment type", value: "salePaymentType" },
+  { label: "Payment status", value: (row) => getSalePaymentStatus(row) },
+];
+
+const PURCHASE_EXPORT_COLUMNS = [
+  { label: "Purchase ID", value: "purchaseId" },
+  { label: "Supplier name", value: (row) => row.supplierName || "" },
+  {
+    label: "Date",
+    value: (row) => (row.purchaseDate ? dayjs(row.purchaseDate).format("YYYY-MM-DD") : ""),
+  },
+  { label: "Total amount", value: "purchaseTotalAmount" },
+  { label: "Payment type", value: "purchasePaymentType" },
+];
 
 function formatRecordCount(value) {
   const count = Number(value) || 0;
@@ -112,6 +130,7 @@ function Report() {
   const [day1Loaded, setDay1Loaded] = useState(false);
   const [day2Loaded, setDay2Loaded] = useState(false);
   const [showCompare, setShowCompare] = useState(false);
+  const [comparing, setComparing] = useState(false);
 
   const [showCustomInput, setShowCustomInput] = useState(false);
   const [showYearInput, setShowYearInput] = useState(false);
@@ -125,36 +144,64 @@ function Report() {
   const [pageNumber, setPageNumber] = useState(1);
   const [modalData, setModalData] = useState({});
   const [modalLoading, setModalLoading] = useState(false);
+  const [modalError, setModalError] = useState("");
   const [exporting, setExporting] = useState("");
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
+  const [earliestLoaded, setEarliestLoaded] = useState(false);
+  const [yearLoadError, setYearLoadError] = useState(false);
   const detailRequestRef = useRef(0);
   const rangeRequestRef = useRef(0);
   const compareRequestRef = useRef(0);
+  const rangeAbortRef = useRef(null);
+  const detailAbortRef = useRef(null);
+  const compareAbortRef = useRef(null);
+  const exportAbortRef = useRef(null);
+  const yearAbortRef = useRef(null);
 
-  // Start the year list at the shop's first saved transaction. Until this
-  // loads (or if it fails) the list falls back to the current year only.
   useEffect(() => {
-    let cancelled = false;
-
-    const loadDataRange = async () => {
-      try {
-        const data = await fetchJson(`${API_URL}/api/reports/data-range`);
-        if (!cancelled && typeof data?.earliestDate === "string") {
-          setEarliestTransactionDate(data.earliestDate);
-        }
-      } catch {
-        // Keep the current-year fallback.
-      }
-    };
-
-    loadDataRange();
-
     return () => {
-      cancelled = true;
+      rangeAbortRef.current?.abort();
+      detailAbortRef.current?.abort();
+      compareAbortRef.current?.abort();
+      exportAbortRef.current?.abort();
+      yearAbortRef.current?.abort();
     };
   }, []);
+
+  // Start the year list at the shop's first saved transaction. Loaded only
+  // when the year picker is opened; until then (or on failure) the list falls
+  // back to the current year only.
+  const loadEarliestTransactionDate = async () => {
+    if (earliestLoaded || yearAbortRef.current) return;
+    const controller = new AbortController();
+    yearAbortRef.current = controller;
+    setYearLoadError(false);
+    try {
+      const data = await requestJson(`${API_URL}/api/reports/data-range`, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      if (typeof data?.earliestDate === "string") {
+        setEarliestTransactionDate(data.earliestDate);
+      }
+      setEarliestLoaded(true);
+    } catch (error) {
+      if (error?.aborted || controller.signal.aborted) return;
+      // Keep the current-year fallback; tell the user and retry next open.
+      setYearLoadError(true);
+    } finally {
+      if (yearAbortRef.current === controller) yearAbortRef.current = null;
+    }
+  };
+
+  const toggleYearPicker = () => {
+    const next = !showYearInput;
+    setShowYearInput(next);
+    setShowCustomInput(false);
+    if (next) void loadEarliestTransactionDate();
+  };
 
   // Fall back to the first option if the stored selection is out of range.
   const selectedYearValue = ethiopianYears.some(
@@ -177,34 +224,47 @@ function Report() {
 
   const activeRangeParams = () => buildRangeParams(activeFrom, activeTo, activeEndExclusive);
 
-  const fetchPurchaseSummary = (from, to, endExclusive = null) => {
+  const fetchPurchaseSummary = (from, to, endExclusive = null, signal) => {
     const qs = buildRangeParams(from, to, endExclusive);
-    return fetchJson(`${API_URL}/api/purchase/report-summary?${qs}`);
+    return requestJson(`${API_URL}/api/purchase/report-summary?${qs}`, { signal });
   };
 
-  const fetchSalesSummary = (from, to, endExclusive = null) => {
+  const fetchSalesSummary = (from, to, endExclusive = null, signal) => {
     const qs = buildRangeParams(from, to, endExclusive);
-    return fetchJson(`${API_URL}/api/sales/report-summary?${qs}`);
+    return requestJson(`${API_URL}/api/sales/report-summary?${qs}`, { signal });
   };
 
-  const fetchCustomerCreditSummery = () => {
-    return fetchJson(`${API_URL}/api/sale-credit/report-summary-total`);
+  const fetchCustomerCreditSummery = (signal) => {
+    return requestJson(`${API_URL}/api/sale-credit/report-summary-total`, { signal });
   };
 
-  const fetchModalDetails = (url) => {
+  const fetchModalDetails = (url, page = 1) => {
+    detailAbortRef.current?.abort();
+    const controller = new AbortController();
+    detailAbortRef.current = controller;
     const requestId = ++detailRequestRef.current;
     setModalLoading(true);
-    return fetchJson(url)
+    setModalError("");
+    return requestJson(url, { signal: controller.signal })
       .then((data) => {
-        if (requestId !== detailRequestRef.current) return;
+        if (requestId !== detailRequestRef.current || controller.signal.aborted) return;
+        // Advance the page label only with the rows that actually loaded.
         setModalData(data || {});
+        setPageNumber(page);
+        setModalError("");
       })
-      .catch(() => {
+      .catch((error) => {
         if (requestId !== detailRequestRef.current) return;
-        toast.error("Failed to load report details");
+        if (error?.aborted || controller.signal.aborted) return;
+        const message = error?.message || "Failed to load report details";
+        setModalError(message);
+        toast.error(message);
       })
       .finally(() => {
-        if (requestId === detailRequestRef.current) setModalLoading(false);
+        if (requestId === detailRequestRef.current) {
+          detailAbortRef.current = null;
+          setModalLoading(false);
+        }
       });
   };
 
@@ -214,6 +274,9 @@ function Report() {
     endExclusive = activeEndExclusive,
     { reset = false } = {}
   ) => {
+    rangeAbortRef.current?.abort();
+    const controller = new AbortController();
+    rangeAbortRef.current = controller;
     const requestId = ++rangeRequestRef.current;
     setLoading(true);
     setError("");
@@ -221,23 +284,27 @@ function Report() {
     if (reset) setLoaded(false);
     try {
       const [purchaseData, salesData, creditData] = await Promise.all([
-        fetchPurchaseSummary(from, to, endExclusive),
-        fetchSalesSummary(from, to, endExclusive),
-        fetchCustomerCreditSummery(),
+        fetchPurchaseSummary(from, to, endExclusive, controller.signal),
+        fetchSalesSummary(from, to, endExclusive, controller.signal),
+        fetchCustomerCreditSummery(controller.signal),
       ]);
       // A slower earlier request must not overwrite a newer range.
-      if (requestId !== rangeRequestRef.current) return;
+      if (requestId !== rangeRequestRef.current || controller.signal.aborted) return;
       setPurchaseSummary(purchaseData || {});
       setSalesSummary(salesData || {});
       setCustomerCredit(creditData || {});
       setLoaded(true);
-    } catch {
+    } catch (error) {
       if (requestId !== rangeRequestRef.current) return;
+      if (error?.aborted || controller.signal.aborted) return;
       setLoaded(false);
       setError("Could not load the report. Check the connection, then press Refresh.");
-      toast.error("Failed to load report");
+      toast.error(error?.message || "Failed to load report");
     } finally {
-      if (requestId === rangeRequestRef.current) setLoading(false);
+      if (rangeAbortRef.current === controller) {
+        rangeAbortRef.current = null;
+        if (requestId === rangeRequestRef.current) setLoading(false);
+      }
     }
   };
 
@@ -285,36 +352,49 @@ function Report() {
     void loadCurrentRange(formattedFromDate, formattedToDate, null, { reset: true });
   };
 
-  const fetchDaySales = async (date, day, requestId) => {
+  const fetchDaySales = async (date, day, requestId, signal) => {
     const setResult = day === 1 ? setDay1Result : setDay2Result;
     const setLoadedFlag = day === 1 ? setDay1Loaded : setDay2Loaded;
     setLoadedFlag(false);
     try {
-      const data = await fetchJson(
-        `${API_URL}/api/sales/report-summary?${buildRangeParams(date, date)}`
+      const data = await requestJson(
+        `${API_URL}/api/sales/report-summary?${buildRangeParams(date, date)}`,
+        { signal }
       );
-      if (requestId !== compareRequestRef.current) return;
+      if (requestId !== compareRequestRef.current || signal.aborted) return;
       setResult(data || {});
       setLoadedFlag(true);
-    } catch {
+    } catch (error) {
       if (requestId !== compareRequestRef.current) return;
-      toast.error(`Failed to load day ${day} sales`);
+      if (error?.aborted || signal.aborted) return;
+      toast.error(error?.message || `Failed to load day ${day} sales`);
     }
   };
 
   const applyCompare = () => {
-    if (!date1 || !date2) return;
+    if (comparing || !date1 || !date2) return;
     const first = dayjs(date1).format("YYYY-MM-DD");
     const second = dayjs(date2).format("YYYY-MM-DD");
     if (dayjs(first).isAfter(dayjs(second), "day")) {
       toast.error("Day 1 must be on or before Day 2");
       return;
     }
+    compareAbortRef.current?.abort();
+    const controller = new AbortController();
+    compareAbortRef.current = controller;
     const requestId = ++compareRequestRef.current;
+    setComparing(true);
     setDay1Date(first);
     setDay2Date(second);
-    void fetchDaySales(first, 1, requestId);
-    void fetchDaySales(second, 2, requestId);
+    Promise.all([
+      fetchDaySales(first, 1, requestId, controller.signal),
+      fetchDaySales(second, 2, requestId, controller.signal),
+    ]).finally(() => {
+      if (compareAbortRef.current === controller) {
+        compareAbortRef.current = null;
+        setComparing(false);
+      }
+    });
   };
 
   const totalSale = Number(salesSummary.totalAmount || 0);
@@ -329,61 +409,80 @@ function Report() {
   const day2Value = day2Loaded ? Number(day2Result.totalAmount || 0) : null;
   const dayDelta = day1Value !== null && day2Value !== null ? day2Value - day1Value : null;
 
-  const downloadReport = async (type, format) => {
+  const downloadReport = async (type) => {
+    // Ref check blocks a second click in the same render tick before the
+    // disabled state has a chance to apply.
+    if (exporting || exportAbortRef.current) return;
     const range = activeRangeParams();
-    const url =
-      type === "sales"
-        ? `${API_URL}/api/sales/report-details?${range}&page=1&limit=10000`
-        : `${API_URL}/api/purchase/report-details?${range}&page=1&limit=10000`;
-    setExporting(`${type}-${format}`);
+    const from = activeFrom;
+    const to = activeTo;
+    const controller = new AbortController();
+    exportAbortRef.current = controller;
+    setExporting(type);
     try {
-      const data = await fetchJson(url);
-      const rows = Array.isArray(data?.rows) ? data.rows : [];
-      const worksheet = XLSX.utils.json_to_sheet(rows);
-      const workbook = XLSX.utils.book_new();
-      const sheetName = type === "sales" ? "Sales" : "Purchases";
-      XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
-      const baseName = `${type}-report-${activeFrom}-to-${activeTo}`;
-      if (format === "csv") {
-        XLSX.writeFile(workbook, `${baseName}.csv`, { bookType: "csv" });
-      } else {
-        XLSX.writeFile(workbook, `${baseName}.xlsx`, { bookType: "xlsx" });
-      }
-    } catch {
-      toast.error("Failed to export report");
+      // The API caps pages at 500 rows, so walk every page instead of one large limit.
+      const rows = await collectReportRows((page, limit) =>
+        requestJson(
+          `${API_URL}/api/${type === "sales" ? "sales" : "purchase"}/report-details?${range}&page=${page}&limit=${limit}`,
+          { signal: controller.signal }
+        )
+      );
+      if (controller.signal.aborted) return;
+      const columns = type === "sales" ? SALES_EXPORT_COLUMNS : PURCHASE_EXPORT_COLUMNS;
+      const csv = buildCsv(columns, rows);
+      downloadCsvFile(`${type}-report-${from}-to-${to}.csv`, csv);
+      toast.success(
+        rows.length === 0
+          ? "No rows to export"
+          : `Exported ${rows.length} ${rows.length === 1 ? "row" : "rows"}`
+      );
+    } catch (error) {
+      if (error?.aborted || controller.signal.aborted) return;
+      toast.error(error?.message || "Failed to export report");
     } finally {
-      setExporting("");
+      if (exportAbortRef.current === controller) {
+        exportAbortRef.current = null;
+        setExporting("");
+      }
     }
   };
 
   const openModal = (kind, url) => {
+    if (!loaded || loading) return;
     setPageNumber(1);
     setModalData({});
+    setModalError("");
     setActiveModal(kind);
     void fetchModalDetails(url);
   };
 
   const closeModal = () => {
-    // Invalidate any in-flight detail request so a late response can't reopen stale rows.
+    // Invalidate and cancel any in-flight detail request so a late response
+    // can't reopen stale rows.
+    detailAbortRef.current?.abort();
+    detailAbortRef.current = null;
     detailRequestRef.current += 1;
     setActiveModal(null);
     setPageNumber(1);
     setModalData({});
+    setModalError("");
     setModalLoading(false);
   };
 
   const loadDetailPage = (nextPage) => {
-    setPageNumber(nextPage);
+    if (modalLoading) return;
     let url;
     if (activeModal === "sales") {
       url = `${API_URL}/api/sales/report-details?${activeRangeParams()}&page=${nextPage}&limit=5`;
     } else if (activeModal === "purchase") {
       url = `${API_URL}/api/purchase/report-details?${activeRangeParams()}&page=${nextPage}&limit=5`;
     } else {
-      url = `${API_URL}/api/sale-credit/report-summary?page=${nextPage}&limit=5`;
+      url = `${API_URL}/api/sale-credit/report-details?page=${nextPage}&limit=5`;
     }
-    void fetchModalDetails(url);
+    void fetchModalDetails(url, nextPage);
   };
+
+  const modalRef = useDialog(Boolean(activeModal), closeModal, false);
 
   const cardDetailsUrl = (kind) => {
     if (kind === "sales") {
@@ -392,7 +491,7 @@ function Report() {
     if (kind === "purchase") {
       return `${API_URL}/api/purchase/report-details?${activeRangeParams()}&page=1&limit=5`;
     }
-    return `${API_URL}/api/sale-credit/report-summary?page=1&limit=5`;
+    return `${API_URL}/api/sale-credit/report-details?page=1&limit=5`;
   };
 
   return (
@@ -414,6 +513,7 @@ function Report() {
               void loadCurrentRange();
             }}
             disabled={loading}
+            aria-busy={loading}
           >
             <RefreshCw size={16} strokeWidth={2} aria-hidden="true" />
             {loading ? "Loading…" : "Refresh"}
@@ -424,53 +524,37 @@ function Report() {
               className={report.primaryButton}
               onClick={() => setShowExportMenu((open) => !open)}
               disabled={!loaded || loading || Boolean(exporting)}
-              aria-haspopup="menu"
               aria-expanded={showExportMenu}
             >
               {exporting ? "Exporting…" : "Export"}
               <ChevronDown size={16} aria-hidden="true" />
             </button>
             {showExportMenu && (
-              <div className={report.exportMenu} role="menu">
+              <div
+                className={report.exportMenu}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setShowExportMenu(false);
+                }}
+              >
                 <button
                   type="button"
-                  role="menuitem"
+                  disabled={Boolean(exporting)}
                   onClick={() => {
                     setShowExportMenu(false);
-                    void downloadReport("sales", "csv");
+                    void downloadReport("sales");
                   }}
                 >
                   Sales — CSV
                 </button>
                 <button
                   type="button"
-                  role="menuitem"
+                  disabled={Boolean(exporting)}
                   onClick={() => {
                     setShowExportMenu(false);
-                    void downloadReport("sales", "xlsx");
-                  }}
-                >
-                  Sales — Excel
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setShowExportMenu(false);
-                    void downloadReport("purchase", "csv");
+                    void downloadReport("purchase");
                   }}
                 >
                   Purchases — CSV
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setShowExportMenu(false);
-                    void downloadReport("purchase", "xlsx");
-                  }}
-                >
-                  Purchases — Excel
                 </button>
               </div>
             )}
@@ -496,10 +580,7 @@ function Report() {
         <div className={report.filterControl}>
           <button
             type="button"
-            onClick={() => {
-              setShowYearInput((open) => !open);
-              setShowCustomInput(false);
-            }}
+            onClick={toggleYearPicker}
             className={`${report.filterButton} ${
               activeFilter === "ethiopianYear" ? report.filterButtonActive : ""
             }`}
@@ -531,6 +612,11 @@ function Report() {
               >
                 Apply
               </button>
+              {yearLoadError && (
+                <p className={report.rangeText} role="status">
+                  Could not load earlier years; showing the current year only.
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -644,10 +730,12 @@ function Report() {
           role="presentation"
         >
           <div
+            ref={modalRef}
             className={report.modal}
             role="dialog"
             aria-modal="true"
             aria-label={`${formatFilterLabel(activeFilter)} report details`}
+            aria-busy={modalLoading}
             onClick={(event) => event.stopPropagation()}
           >
             <button
@@ -659,6 +747,12 @@ function Report() {
               <FaTimes />
             </button>
 
+            {modalError && (
+              <p className={report.errorBanner} role="alert">
+                {modalError}
+              </p>
+            )}
+
             {activeModal === "sales" && (
               <div>
                 <div className={report.top}>
@@ -669,19 +763,11 @@ function Report() {
                   <div className={report.exportActions}>
                     <button
                       type="button"
-                      onClick={() => downloadReport("sales", "csv")}
+                      onClick={() => void downloadReport("sales")}
                       className={report.secondaryButton}
                       disabled={noModelData || Boolean(exporting)}
                     >
-                      {exporting === "sales-csv" ? "Exporting…" : "Export CSV"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => downloadReport("sales", "xlsx")}
-                      className={report.primaryButton}
-                      disabled={noModelData || Boolean(exporting)}
-                    >
-                      {exporting === "sales-xlsx" ? "Exporting…" : "Export Excel"}
+                      {exporting === "sales" ? "Exporting…" : "Export CSV"}
                     </button>
                   </div>
                 </div>
@@ -692,21 +778,23 @@ function Report() {
                       <th className={report.names}>Date</th>
                       <th className={report.names}>Total amount</th>
                       <th className={report.names}>Payment type</th>
+                      <th className={report.names}>Status</th>
                     </tr>
                   </thead>
                   <tbody className={report.body}>
                     {modalData.rows &&
                       modalData.rows.map((item, index) => (
-                        <tr key={index}>
+                        <tr key={item.saleId ?? index}>
                           <td className={report.att}>{item.customerName}</td>
                           <td className={report.att}>{dayjs(item.saleDate).format("MMM D, YYYY")}</td>
                           <td className={report.att}>{formatMoney(item.saleTotalAmount)}</td>
                           <td className={report.att}>{item.salePaymentType}</td>
+                          <td className={report.att}>{getSalePaymentStatus(item)}</td>
                         </tr>
                       ))}
                   </tbody>
                 </table>
-                {!modalLoading && noModelData && (
+                {!modalLoading && !modalError && noModelData && (
                   <p className={report.emptyState}>No sales for the selected range.</p>
                 )}
               </div>
@@ -722,19 +810,11 @@ function Report() {
                   <div className={report.exportActions}>
                     <button
                       type="button"
-                      onClick={() => downloadReport("purchase", "csv")}
+                      onClick={() => void downloadReport("purchase")}
                       className={report.secondaryButton}
                       disabled={noModelData || Boolean(exporting)}
                     >
-                      {exporting === "purchase-csv" ? "Exporting…" : "Export CSV"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => downloadReport("purchase", "xlsx")}
-                      className={report.primaryButton}
-                      disabled={noModelData || Boolean(exporting)}
-                    >
-                      {exporting === "purchase-xlsx" ? "Exporting…" : "Export Excel"}
+                      {exporting === "purchase" ? "Exporting…" : "Export CSV"}
                     </button>
                   </div>
                 </div>
@@ -761,7 +841,7 @@ function Report() {
                       ))}
                   </tbody>
                 </table>
-                {!modalLoading && noModelData && (
+                {!modalLoading && !modalError && noModelData && (
                   <p className={report.emptyState}>No purchases for the selected range.</p>
                 )}
               </div>
@@ -796,7 +876,7 @@ function Report() {
                       ))}
                   </tbody>
                 </table>
-                {!modalLoading && noModelData && (
+                {!modalLoading && !modalError && noModelData && (
                   <p className={report.emptyState}>No open credits.</p>
                 )}
               </div>
@@ -875,9 +955,10 @@ function Report() {
                 type="button"
                 className={report.primaryButton}
                 onClick={applyCompare}
-                disabled={!date1 || !date2}
+                disabled={!date1 || !date2 || comparing}
+                aria-busy={comparing}
               >
-                Compare
+                {comparing ? "Comparing…" : "Compare"}
               </button>
             </div>
 

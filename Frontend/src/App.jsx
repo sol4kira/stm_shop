@@ -21,6 +21,7 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { API_URL, apiFetch } from "../client";
+import { requestJson } from "./api/request";
 import {
   setCsrfToken,
   setUnauthorizedHandler,
@@ -60,23 +61,15 @@ function App() {
 
     const bootstrap = async () => {
       try {
-        const response = await fetch(`${API_URL}/api/auth/me`, {
-          credentials: "include",
-        });
+        const user = await requestJson(`${API_URL}/api/auth/me`);
         if (cancelled) return;
-        if (response.ok) {
-          const user = await response.json();
-          if (typeof user?.csrfToken !== "string") {
-            setCsrfToken(null);
-            setAuthState({ status: "unauthenticated", user: null });
-            return;
-          }
-          setCsrfToken(user.csrfToken);
-          setAuthState({ status: "authenticated", user });
-        } else {
+        if (typeof user?.csrfToken !== "string") {
           setCsrfToken(null);
           setAuthState({ status: "unauthenticated", user: null });
+          return;
         }
+        setCsrfToken(user.csrfToken);
+        setAuthState({ status: "authenticated", user });
       } catch {
         if (!cancelled) {
           setCsrfToken(null);

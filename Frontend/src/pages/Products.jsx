@@ -1,256 +1,620 @@
-﻿import { useState } from "react"
-import products from "./product.module.css"
+﻿import { useEffect, useMemo, useRef, useState } from "react";
+import styles from "./product.module.css";
 import { FaTimes } from "react-icons/fa";
-import { API_URL, apiFetch } from "../../client";
+import { API_URL } from "../../client";
+import { requestJson } from "../api/request";
+import { useMutation } from "../hooks/useMutation";
+import { useDialog } from "../hooks/useDialog";
+import { formatMoney, formatQuantity } from "../utils/money";
 import { matchesSearch } from "../utils/search";
 import toast from "react-hot-toast";
 
-function Products(){
-   const [product, setProduct] = useState([]);
-   const [searchTerm, setSearchTerm] = useState("");
-   const [filteredBy, setFilteredBy] = useState("date")
-   const [selectedProduct, setSelectedProduct] = useState(null)
-   const [editData, setEditData] = useState(null)
-   const [deleteError, setDeleteError] = useState("")
-   const [showAddModel, setShowAddModel] = useState(false)
-   const [newProduct,setNewProduct] = useState({
-    productName:"",
-    productType:"",
-    productPurchasingPrice:"",
-    productSellingPrice:"",
-    productQuantity:"",
-    productDescription:"",
-    color:""
-   })
-   const [loading, setLoading] = useState(false);
-   const [loaded, setLoaded] = useState(false);
-   const [isSaving, setIsSaving] = useState(false);
-   const [isEditing, setIsEditing] = useState(false);
+const EMPTY_FORM = {
+  productName: "",
+  productType: "",
+  productPurchasingPrice: "",
+  productSellingPrice: "",
+  productQuantity: "",
+  productDescription: "",
+  color: "",
+};
 
-    const fetchProducts = async () => {
-        setLoading(true);
-        try {
-            const response = await apiFetch(`${API_URL}/api/products`);
-            const data = await response.json();
-            setProduct(Array.isArray(data) ? data : []);
-            setLoaded(true);
-        } catch {
-            toast.error("Failed to load products");
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const sortedProducts = [...product].sort((a, b) => {
-        if (filteredBy === "name") {
-          return (a.productName || "").localeCompare(b.productName || "");
-        } else if (filteredBy === "selling-price") {
-          return Number(a.productSellingPrice || 0) - Number(b.productSellingPrice || 0);
-        } else if (filteredBy === "purchase-price") {
-          return Number(a.productPurchasingPrice || 0) - Number(b.productPurchasingPrice || 0);
-        }
-    return 0;
-    });
-
-    const visibleProducts = sortedProducts.filter((item) =>
-        matchesSearch(searchTerm, [
-            item.productName,
-            item.productType,
-            item.color,
-            item.productDescription,
-            item.productPurchasingPrice,
-            item.productSellingPrice,
-            item.productQuantity,
-        ])
-    );
-
-    return(
-        <div>
-            <div className={products.top}>
-                <div>
-                    <h1 className={products.title}>Products</h1>
-                </div>
-                <div className={products.topActions}>
-                    <button type="button" className={products.secondaryButton} onClick={fetchProducts} disabled={loading}>{loading ? "Loading..." : "Refresh"}</button>
-                    <button type="button" className={products.addButton} onClick={()=>{setShowAddModel(true)}}>Add product</button>
-                </div>
-                    {showAddModel && (
-                    <div className={products.overlay}>
-                        <div className={products.model}>
-                            <button type="button" onClick={() => {
-                                if (isSaving) return;
-                                setShowAddModel(false);
-                                setNewProduct({
-                                    productName: "",
-                                    productType: "",
-                                    productPurchasingPrice: "",
-                                    productSellingPrice: "",
-                                    productQuantity: "",
-                                    color:"",
-                                    productDescription: ""
-                                });
-                            }} className={products.closeBtn} disabled={isSaving}>
-                                <FaTimes/>
-                            </button>
-                            <label htmlFor="Name">Product Name</label>
-                            <input value={newProduct.productName} onChange={(e) => setNewProduct({...newProduct, productName: e.target.value})} />
-
-                            <label htmlFor="type">Type</label>
-                            <input value={newProduct.productType} onChange={(e) => setNewProduct({...newProduct, productType: e.target.value})}/>
-
-                            <label htmlFor="purchasing-price">Purchasing Price</label>
-                            <input value={newProduct.productPurchasingPrice} onChange={(e) => setNewProduct({...newProduct, productPurchasingPrice: e.target.value})}/>
-
-                            <label htmlFor="selling-price">Selling Price</label>
-                            <input value={newProduct.productSellingPrice} onChange={(e) => setNewProduct({...newProduct, productSellingPrice: e.target.value})}/>
-
-                            <label htmlFor="quantity">Quantity</label>
-                            <input value={newProduct.productQuantity} onChange={(e) => setNewProduct({...newProduct, productQuantity: e.target.value})}/>
-
-                            <label htmlFor="color">Color</label>
-                            <input value={newProduct.color || ""} onChange={(e) => setNewProduct({...newProduct, color: e.target.value})}/>
-
-                            <label htmlFor="description">Product Description</label>
-                            <textarea value={newProduct.productDescription} onChange={(e) => setNewProduct({...newProduct, productDescription: e.target.value})}/>
-
-                            <button type="submit" className={products.submit} disabled={isSaving} onClick={async ()=>{
-                                if (isSaving) return;
-                                setIsSaving(true);
-                                try {
-                                    const res = await apiFetch(`${API_URL}/api/products`,{
-                                            method: 'POST',
-                                            headers: { 'Content-Type': 'application/json' },
-                                            body: JSON.stringify(newProduct)
-                                    });
-                                    const data = await res.json().catch(() => ({}));
-                                    if (!res.ok) {
-                                        throw new Error(data.message || 'Failed to add data');
-                                    }
-                                    setShowAddModel(false)
-                                    setNewProduct({
-                                    productName: "",
-                                    productType: "",
-                                    productPurchasingPrice: "",
-                                    productSellingPrice: "",
-                                    productQuantity: "",
-                                    color:"",
-                                    productDescription: ""
-                                    });
-                                    await fetchProducts();
-                                    toast.success("Product added successfully");
-                                } catch (err) {
-                                    toast.error(err.message);
-                                } finally {
-                                    setIsSaving(false);
-                                }
-                            }}>{isSaving ? "Saving..." : "Save"}</button>
-                        </div>
-                    </div>
-                    )}
-            </div>
-
-            <div className={products.adjust}>
-                <input type="text" placeholder="Search name, type, color, price..." className={products.search} value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)}/>
-                <select className={products.filter} onChange={(e)=>setFilteredBy(e.target.value)}>
-                    <option value="">Sort by</option>
-                    <option value="name">Name</option>
-                    <option value="selling-price">Selling Price</option>
-                    <option value="purchase-price">Purchase Price</option>
-                </select>
-            </div>
-            <table className={products.table}>
-                <thead className={products.header}>
-                    <tr>
-                        <th className={products.names}>Name</th>
-                        <th className={products.names}>Purchasing Price</th>
-                        <th className={products.names}>Selling Price</th>
-                        <th className={products.names}>Color</th>
-                        <th className={products.names}>Product Type</th>
-                        <th className={products.names}>Product Quantity</th>
-                        <th className={products.names}>Product Description</th>
-                    </tr>
-                </thead>
-                <tbody className={products.body}>
-                    {visibleProducts.map(item=>(
-                    <tr key={item.productId} onClick={() => { setSelectedProduct(item);setEditData(item); setDeleteError("");}}>
-                    <td className={products.att}>{item.productName}</td>
-                    <td className={products.att}>{item.productPurchasingPrice}</td>
-                    <td className={products.att}>{item.productSellingPrice}</td>
-                    <td className={products.att}>{item.color}</td>
-                    <td className={products.att}>{item.productType}</td>
-                    <td className={products.att}>{item.productQuantity}</td>
-                    <td className={products.att}>{item.productDescription}</td>
-                    </tr>
-                    ))}
-                </tbody>
-            </table>
-            {!loading && loaded && product.length === 0 && <p className={products.emptyState}>No products loaded yet. Use Refresh after adding data or check the connection.</p>}
-            {!loading && loaded && product.length > 0 && visibleProducts.length === 0 && <p className={products.emptyState}>No products match your search.</p>}
-            {!loaded && !loading && <p className={products.emptyState}>Click Refresh to load products.</p>}
-            {
-                selectedProduct && editData && (
-                    <div className={products.overlay}>
-                        <div className={products.model}>
-                            <button type="button" onClick={() => { if (isEditing) return; setSelectedProduct(null); }}  className={products.closeBtn} disabled={isEditing}>
-                                <FaTimes/>
-                            </button>
-                            <label htmlFor="Name">Product Name</label>
-                            <input value={editData.productName || ""} onChange={(e) => setEditData({...editData, productName: e.target.value})} />
-
-                            <label htmlFor="type">Type</label>
-                            <input value={editData.productType || ""} onChange={(e) => setEditData({...editData, productType: e.target.value})} />
-
-                            <label htmlFor="purchasing-price">Purchasing Price</label>
-                            <input value={editData.productPurchasingPrice ?? ""} onChange={(e) => setEditData({...editData, productPurchasingPrice: e.target.value})} />
-
-                            <label htmlFor="selling-price">Selling Price</label>
-                            <input value={editData.productSellingPrice ?? ""} onChange={(e) => setEditData({...editData, productSellingPrice: e.target.value})} />
-
-                            <label htmlFor="quantity">Quantity</label>
-                            <input value={editData.productQuantity ?? ""} onChange={(e) => setEditData({...editData, productQuantity: e.target.value})} />
-
-                            <label htmlFor="color">Color</label>
-                            <input value={editData.color || ""} onChange={(e) => setEditData({...editData, color: e.target.value})} />
-
-                            {deleteError && <p style={{ color: "#E53935", fontSize: "14px" }}>{deleteError}</p>}
-
-                            <div className={products.modelButton}>
-                                <button type="submit"className={products.submit} disabled={isEditing}
-                                        onClick={async () => {
-                                        if (isEditing) return;
-                                        setIsEditing(true);
-                                        try {
-                                            const res = await apiFetch(`${API_URL}/api/products/${editData.productId}`, {
-                                                method: 'PUT',
-                                                headers: { 'Content-Type': 'application/json' },
-                                                body: JSON.stringify(editData)
-                                            });
-                                            const data = await res.json().catch(() => ({}));
-                                            if (!res.ok) {
-                                                throw new Error(data.message || 'Failed to edit data');
-                                            }
-                                            setSelectedProduct(null)
-                                            await fetchProducts();
-                                            toast.success('Product edited successfully');
-                                        } catch (err) {
-                                            toast.error(err.message);
-                                        } finally {
-                                            setIsEditing(false);
-                                        }
-                                        }}>
-                                        {isEditing ? "Saving..." : "Edit"}</button>
-                                <button type="button" className={products.delete}
-                                onClick={()=>{
-                                    setDeleteError("This product cannot be deleted because it has purchase or sales history.")
-                                }}
-                                >Delete</button>
-                            </div>
-                        </div>
-                    </div>
-                )
-            }
-        </div>
-    )
+function isArchived(item) {
+  return item?.isActive !== undefined && Number(item.isActive) === 0;
 }
 
-export default Products
+function Products() {
+  const [product, setProduct] = useState([]);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [sortBy, setSortBy] = useState("name");
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [editData, setEditData] = useState(null);
+  const [showAddModel, setShowAddModel] = useState(false);
+  const [newProduct, setNewProduct] = useState(EMPTY_FORM);
+  const [confirmAction, setConfirmAction] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [readError, setReadError] = useState("");
+  const readAbortRef = useRef(null);
+  const formMutation = useMutation();
+  const archiveMutation = useMutation();
+
+  useEffect(() => {
+    return () => readAbortRef.current?.abort();
+  }, []);
+
+  const fetchProducts = async (withArchived = includeArchived) => {
+    readAbortRef.current?.abort();
+    const controller = new AbortController();
+    readAbortRef.current = controller;
+    setLoading(true);
+    setReadError("");
+    try {
+      const data = await requestJson(
+        `${API_URL}/api/products${withArchived ? "?includeArchived=true" : ""}`,
+        { signal: controller.signal }
+      );
+      if (controller.signal.aborted) return;
+      setProduct(Array.isArray(data) ? data : []);
+      setLoaded(true);
+    } catch (error) {
+      if (error?.aborted || controller.signal.aborted) return;
+      setReadError(
+        "Could not load products. Check the connection, then press Refresh."
+      );
+      toast.error("Failed to load products");
+    } finally {
+      if (readAbortRef.current === controller) {
+        readAbortRef.current = null;
+        setLoading(false);
+      }
+    }
+  };
+
+  const toggleArchived = (event) => {
+    const next = event.target.checked;
+    setIncludeArchived(next);
+    void fetchProducts(next);
+  };
+
+  const visibleProducts = useMemo(() => {
+    return [...product]
+      .filter((item) =>
+        matchesSearch(searchTerm, [
+          item.productName,
+          item.productType,
+          item.color,
+          item.productDescription,
+          item.productPurchasingPrice,
+          item.productSellingPrice,
+          item.productQuantity,
+          item.productId,
+        ])
+      )
+      .sort((a, b) => {
+        if (sortBy === "selling-price") {
+          return Number(a.productSellingPrice || 0) - Number(b.productSellingPrice || 0);
+        }
+        if (sortBy === "purchase-price") {
+          return (
+            Number(a.productPurchasingPrice || 0) -
+            Number(b.productPurchasingPrice || 0)
+          );
+        }
+        if (sortBy === "quantity") {
+          return Number(a.productQuantity || 0) - Number(b.productQuantity || 0);
+        }
+        return (a.productName || "").localeCompare(b.productName || "");
+      });
+  }, [product, searchTerm, sortBy]);
+
+  const openEdit = (item) => {
+    formMutation.reset();
+    archiveMutation.reset();
+    setConfirmAction("");
+    setSelectedProduct(item);
+    setEditData(item);
+  };
+
+  const closeEdit = () => {
+    if (formMutation.pending || archiveMutation.pending) return;
+    setSelectedProduct(null);
+    setEditData(null);
+    setConfirmAction("");
+  };
+
+  const closeAddModal = () => {
+    if (formMutation.pending) return;
+    setShowAddModel(false);
+    setNewProduct(EMPTY_FORM);
+  };
+  const addDialogRef = useDialog(showAddModel, closeAddModal, formMutation.pending);
+
+  const saveNew = async () => {
+    const result = await formMutation.run(`${API_URL}/api/products`, {
+      method: "POST",
+      body: newProduct,
+      requestPrefix: "product-create",
+    });
+    if (!result.ok) return;
+    setShowAddModel(false);
+    setNewProduct(EMPTY_FORM);
+    await fetchProducts();
+    toast.success("Product added successfully");
+  };
+
+  const saveEdit = async () => {
+    const result = await formMutation.run(
+      `${API_URL}/api/products/${editData.productId}`,
+      {
+        method: "PUT",
+        body: editData,
+        requestPrefix: "product-update",
+      }
+    );
+    if (!result.ok) return;
+    setSelectedProduct(null);
+    setEditData(null);
+    await fetchProducts();
+    toast.success("Product updated successfully");
+  };
+
+  const archiveProduct = async () => {
+    const result = await archiveMutation.run(
+      `${API_URL}/api/products/${editData.productId}`,
+      { method: "DELETE", requestPrefix: "product-archive" }
+    );
+    if (!result.ok) return;
+    setConfirmAction("");
+    setSelectedProduct(null);
+    setEditData(null);
+    await fetchProducts();
+    toast.success("Product archived");
+  };
+
+  const restoreProduct = async () => {
+    const result = await archiveMutation.run(
+      `${API_URL}/api/products/${editData.productId}/restore`,
+      { method: "POST", requestPrefix: "product-restore" }
+    );
+    if (!result.ok) return;
+    setConfirmAction("");
+    setSelectedProduct(null);
+    setEditData(null);
+    await fetchProducts();
+    toast.success("Product restored");
+  };
+
+  const busy = formMutation.pending || archiveMutation.pending;
+  const editDialogRef = useDialog(Boolean(selectedProduct && editData), closeEdit, busy);
+
+  return (
+    <div>
+      <div className={styles.top}>
+        <div>
+          <h1 className={styles.title}>Products</h1>
+        </div>
+        <div className={styles.topActions}>
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={() => void fetchProducts()}
+            disabled={loading}
+            aria-busy={loading}
+          >
+            {loading ? "Loading..." : "Refresh"}
+          </button>
+          <button
+            type="button"
+            className={styles.addButton}
+            onClick={() => {
+              formMutation.reset();
+              setNewProduct(EMPTY_FORM);
+              setShowAddModel(true);
+            }}
+          >
+            Add product
+          </button>
+        </div>
+      </div>
+
+      <div className={styles.adjust}>
+        <input
+          type="text"
+          placeholder="Search name, type, color, price..."
+          className={styles.search}
+          value={searchTerm}
+          aria-label="Search products"
+          onChange={(event) => setSearchTerm(event.target.value)}
+        />
+        <select
+          className={styles.filter}
+          value={sortBy}
+          aria-label="Sort products"
+          onChange={(event) => setSortBy(event.target.value)}
+        >
+          <option value="name">Name</option>
+          <option value="selling-price">Selling Price</option>
+          <option value="purchase-price">Purchase Price</option>
+          <option value="quantity">Quantity</option>
+        </select>
+        <label className={styles.checkLabel}>
+          <input
+            type="checkbox"
+            checked={includeArchived}
+            onChange={toggleArchived}
+          />
+          Include archived
+        </label>
+      </div>
+
+      {readError && (
+        <p className={styles.errorBanner} role="alert">
+          {readError}
+        </p>
+      )}
+
+      <div className={styles.tableWrap}>
+        <table className={styles.table}>
+          <thead className={styles.header}>
+            <tr>
+              <th className={styles.names}>Name</th>
+              <th className={styles.names}>Purchasing Price</th>
+              <th className={styles.names}>Selling Price</th>
+              <th className={styles.names}>Color</th>
+              <th className={styles.names}>Product Type</th>
+              <th className={styles.names}>Quantity</th>
+              <th className={styles.names}>Description</th>
+            </tr>
+          </thead>
+          <tbody className={styles.body}>
+            {visibleProducts.map((item) => (
+              <tr key={item.productId} className={styles.row}>
+                <td className={styles.att}>
+                  <button
+                    type="button"
+                    className={styles.rowButton}
+                    onClick={() => openEdit(item)}
+                  >
+                    {item.productName}
+                  </button>
+                  {isArchived(item) && <span className={styles.badge}>Archived</span>}
+                </td>
+                <td className={styles.att}>{formatMoney(item.productPurchasingPrice)}</td>
+                <td className={styles.att}>{formatMoney(item.productSellingPrice)}</td>
+                <td className={styles.att}>{item.color}</td>
+                <td className={styles.att}>{item.productType}</td>
+                <td className={styles.att}>{formatQuantity(item.productQuantity)}</td>
+                <td className={styles.att}>{item.productDescription}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {!loading && loaded && product.length === 0 && (
+        <p className={styles.emptyState}>No products found.</p>
+      )}
+      {!loading && loaded && product.length > 0 && visibleProducts.length === 0 && (
+        <p className={styles.emptyState}>No products match your search.</p>
+      )}
+      {!loaded && !loading && (
+        <p className={styles.emptyState}>Click Refresh to load products.</p>
+      )}
+
+      {showAddModel && (
+        <div className={styles.overlay}>
+          <div
+            ref={addDialogRef}
+            className={styles.model}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Add product"
+            aria-busy={formMutation.pending}
+          >
+            <button
+              type="button"
+              onClick={closeAddModal}
+              className={styles.closeBtn}
+              disabled={formMutation.pending}
+              aria-label="Close"
+            >
+              <FaTimes />
+            </button>
+
+            <label htmlFor="new-product-name">Product Name</label>
+            <input
+              id="new-product-name"
+              value={newProduct.productName}
+              onChange={(event) =>
+                setNewProduct({ ...newProduct, productName: event.target.value })
+              }
+            />
+
+            <label htmlFor="new-product-type">Type</label>
+            <input
+              id="new-product-type"
+              value={newProduct.productType}
+              onChange={(event) =>
+                setNewProduct({ ...newProduct, productType: event.target.value })
+              }
+            />
+
+            <label htmlFor="new-product-purchasing-price">Purchasing Price</label>
+            <input
+              id="new-product-purchasing-price"
+              type="number"
+              min="0"
+              step="0.01"
+              value={newProduct.productPurchasingPrice}
+              onChange={(event) =>
+                setNewProduct({
+                  ...newProduct,
+                  productPurchasingPrice: event.target.value,
+                })
+              }
+            />
+
+            <label htmlFor="new-product-selling-price">Selling Price</label>
+            <input
+              id="new-product-selling-price"
+              type="number"
+              min="0"
+              step="0.01"
+              value={newProduct.productSellingPrice}
+              onChange={(event) =>
+                setNewProduct({
+                  ...newProduct,
+                  productSellingPrice: event.target.value,
+                })
+              }
+            />
+
+            <label htmlFor="new-product-quantity">Quantity</label>
+            <input
+              id="new-product-quantity"
+              type="number"
+              min="0"
+              step="1"
+              value={newProduct.productQuantity}
+              onChange={(event) =>
+                setNewProduct({ ...newProduct, productQuantity: event.target.value })
+              }
+            />
+
+            <label htmlFor="new-product-color">Color</label>
+            <input
+              id="new-product-color"
+              value={newProduct.color}
+              onChange={(event) =>
+                setNewProduct({ ...newProduct, color: event.target.value })
+              }
+            />
+
+            <label htmlFor="new-product-description">Product Description</label>
+            <textarea
+              id="new-product-description"
+              value={newProduct.productDescription}
+              onChange={(event) =>
+                setNewProduct({
+                  ...newProduct,
+                  productDescription: event.target.value,
+                })
+              }
+            />
+
+            {formMutation.error && (
+              <p className={styles.errorBanner} role="alert">
+                {formMutation.error}
+              </p>
+            )}
+
+            <button
+              type="button"
+              className={styles.submit}
+              disabled={formMutation.pending}
+              onClick={() => void saveNew()}
+            >
+              {formMutation.pending ? "Saving..." : "Save"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {selectedProduct && editData && (
+        <div className={styles.overlay}>
+          <div
+            ref={editDialogRef}
+            className={styles.model}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Product details"
+            aria-busy={busy}
+          >
+            <button
+              type="button"
+              onClick={closeEdit}
+              className={styles.closeBtn}
+              disabled={busy}
+              aria-label="Close"
+            >
+              <FaTimes />
+            </button>
+
+            <label htmlFor="edit-product-id">Product ID</label>
+            <input id="edit-product-id" value={editData.productId} disabled />
+
+            <label htmlFor="edit-product-name">Product Name</label>
+            <input
+              id="edit-product-name"
+              value={editData.productName || ""}
+              disabled={isArchived(editData) || busy}
+              onChange={(event) =>
+                setEditData({ ...editData, productName: event.target.value })
+              }
+            />
+
+            <label htmlFor="edit-product-type">Type</label>
+            <input
+              id="edit-product-type"
+              value={editData.productType || ""}
+              disabled={isArchived(editData) || busy}
+              onChange={(event) =>
+                setEditData({ ...editData, productType: event.target.value })
+              }
+            />
+
+            <label htmlFor="edit-product-purchasing-price">Purchasing Price</label>
+            <input
+              id="edit-product-purchasing-price"
+              type="number"
+              min="0"
+              step="0.01"
+              value={editData.productPurchasingPrice ?? ""}
+              disabled={isArchived(editData) || busy}
+              onChange={(event) =>
+                setEditData({
+                  ...editData,
+                  productPurchasingPrice: event.target.value,
+                })
+              }
+            />
+
+            <label htmlFor="edit-product-selling-price">Selling Price</label>
+            <input
+              id="edit-product-selling-price"
+              type="number"
+              min="0"
+              step="0.01"
+              value={editData.productSellingPrice ?? ""}
+              disabled={isArchived(editData) || busy}
+              onChange={(event) =>
+                setEditData({
+                  ...editData,
+                  productSellingPrice: event.target.value,
+                })
+              }
+            />
+
+            <label htmlFor="edit-product-quantity">Quantity</label>
+            <input
+              id="edit-product-quantity"
+              type="number"
+              min="0"
+              step="1"
+              value={editData.productQuantity ?? ""}
+              disabled={isArchived(editData) || busy}
+              onChange={(event) =>
+                setEditData({ ...editData, productQuantity: event.target.value })
+              }
+            />
+
+            <label htmlFor="edit-product-color">Color</label>
+            <input
+              id="edit-product-color"
+              value={editData.color || ""}
+              disabled={isArchived(editData) || busy}
+              onChange={(event) =>
+                setEditData({ ...editData, color: event.target.value })
+              }
+            />
+
+            <label htmlFor="edit-product-description">Product Description</label>
+            <textarea
+              id="edit-product-description"
+              value={editData.productDescription || ""}
+              disabled={isArchived(editData) || busy}
+              onChange={(event) =>
+                setEditData({
+                  ...editData,
+                  productDescription: event.target.value,
+                })
+              }
+            />
+
+            {isArchived(editData) && (
+              <p className={styles.errorText}>
+                This product is archived. Restore it before editing.
+              </p>
+            )}
+            {formMutation.error && (
+              <p className={styles.errorBanner} role="alert">
+                {formMutation.error}
+              </p>
+            )}
+            {archiveMutation.error && (
+              <p className={styles.errorBanner} role="alert">
+                {archiveMutation.error}
+              </p>
+            )}
+
+            {confirmAction ? (
+              <div className={styles.modelButton}>
+                <button
+                  type="button"
+                  className={styles.submit}
+                  disabled={archiveMutation.pending}
+                  onClick={() =>
+                    void (confirmAction === "archive"
+                      ? archiveProduct()
+                      : restoreProduct())
+                  }
+                >
+                  {archiveMutation.pending
+                    ? "Working..."
+                    : confirmAction === "archive"
+                      ? "Confirm archive"
+                      : "Confirm restore"}
+                </button>
+                <button
+                  type="button"
+                  className={styles.secondaryButton}
+                  disabled={archiveMutation.pending}
+                  onClick={() => setConfirmAction("")}
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <div className={styles.modelButton}>
+                {!isArchived(editData) && (
+                  <>
+                    <button
+                      type="button"
+                      className={styles.submit}
+                      disabled={busy}
+                      onClick={() => void saveEdit()}
+                    >
+                      {formMutation.pending ? "Saving..." : "Save changes"}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.delete}
+                      disabled={busy}
+                      onClick={() => setConfirmAction("archive")}
+                    >
+                      Archive
+                    </button>
+                  </>
+                )}
+                {isArchived(editData) && (
+                  <button
+                    type="button"
+                    className={styles.submit}
+                    disabled={busy}
+                    onClick={() => setConfirmAction("restore")}
+                  >
+                    Restore
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default Products;

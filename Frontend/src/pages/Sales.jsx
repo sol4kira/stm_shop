@@ -1,11 +1,14 @@
-﻿import { useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import styles from "./product.module.css";
 import saleStyle from "./sales.module.css";
 import { FaTimes } from "react-icons/fa";
-import { API_URL, apiFetch } from "../../client";
+import { API_URL } from "../../client";
+import { requestJson } from "../api/request";
+import { useMutation } from "../hooks/useMutation";
+import { useDialog } from "../hooks/useDialog";
 import { matchesSearch } from "../utils/search";
+import { getSalePaymentStatus } from "../utils/saleStatus";
 import { centsToNumber, toCents } from "../utils/money";
-import { createRequestId } from "../utils/requestId";
 import toast from "react-hot-toast";
 
 function Sales(){
@@ -19,49 +22,73 @@ function Sales(){
     const [payment,setPayment]= useState({ salePaymentAmount:"", salePaymentType: "cash" });
     const [credit,setCredit] = useState({ saleCreditDueDate:"" });
     const [selectedSales, setSelectedSales] = useState(null);
-    const [isSubmitting, setIsSubmitting] = useState(false);
     const [loading, setLoading] = useState(false);
     const [loaded, setLoaded] = useState(false);
     const [detailsLoadingId, setDetailsLoadingId] = useState(null);
     const [searchTerm, setSearchTerm] = useState("");
     const [filterBy, setFilterBy] = useState("date");
     const [paymentFilter, setPaymentFilter] = useState("");
+    const [readError, setReadError] = useState("");
+    const readAbortRef = useRef(null);
+    const detailAbortRef = useRef(null);
+    const saleMutation = useMutation();
+    const isSubmitting = saleMutation.pending;
+
+    useEffect(() => {
+        return () => {
+            readAbortRef.current?.abort();
+            detailAbortRef.current?.abort();
+        };
+    }, []);
 
     const fetchCustomers = async () => {
         try {
-            const response = await apiFetch(`${API_URL}/api/customer`);
-            const data = await response.json();
+            const data = await requestJson(`${API_URL}/api/customer`);
             setCustomer(Array.isArray(data) ? data : []);
-        } catch {
+        } catch (error) {
+            if (error?.aborted) return;
             toast.error("Failed to load customers");
         }
     };
     const fetchProducts = async () => {
         try {
-            const response = await apiFetch(`${API_URL}/api/products`);
-            const data = await response.json();
+            const data = await requestJson(`${API_URL}/api/products`);
             setAllProducts(Array.isArray(data) ? data : []);
-        } catch {
+        } catch (error) {
+            if (error?.aborted) return;
             toast.error("Failed to load products");
         }
     };
     const fetchSales = async () => {
+        readAbortRef.current?.abort();
+        const controller = new AbortController();
+        readAbortRef.current = controller;
         setLoading(true);
+        setReadError("");
         try {
-            const response = await apiFetch(`${API_URL}/api/sales`);
-            const data = await response.json();
+            const data = await requestJson(`${API_URL}/api/sales`, {
+                signal: controller.signal,
+            });
+            if (controller.signal.aborted) return;
             setSales(Array.isArray(data) ? data : []);
             setLoaded(true);
-        } catch {
+        } catch (error) {
+            if (error?.aborted || controller.signal.aborted) return;
+            setReadError("Could not load sales. Check the connection, then press Refresh.");
             toast.error("Failed to load sales");
         } finally {
-            setLoading(false);
+            if (readAbortRef.current === controller) {
+                readAbortRef.current = null;
+                setLoading(false);
+            }
         }
     };
     const refreshAll = async () => {
         await Promise.all([fetchSales(), fetchCustomers(), fetchProducts()]);
     };
     const openAddModal = async () => {
+        saleMutation.reset();
+        resetForm();
         showModal(true);
         await Promise.all([fetchCustomers(), fetchProducts()]);
     };
@@ -102,14 +129,16 @@ function Sales(){
         setProductInput(next.length ? next : [{ productId: "", productName: "", quantity: "", salePrice: "" }]);
     };
     const handleItemChange = (index, field, value) => {
-        const updated = [...productInput];
-        updated[index][field] = value;
-        setProductInput(updated);
+        setProductInput((prev) =>
+            prev.map((item, i) => (i === index ? { ...item, [field]: value } : item))
+        );
     };
     const closeModal = () => {
         if (isSubmitting) return;
         showModal(false);
+        saleMutation.reset();
     };
+    const saleDialogRef = useDialog(modal, closeModal, isSubmitting);
     const resetForm = () => {
         setProductInput([{ productId: "", productName: "", quantity: "", salePrice: "" }]);
         setPayment({ salePaymentType: "cash", salePaymentAmount: "" });
@@ -138,56 +167,78 @@ function Sales(){
         paidCents === null ||
         paidCents > totalCents ||
         (payment.salePaymentType !== "credit" && paidCents !== totalCents);
-    const hasStockError = productInput.some(item => {
+    const hasCreditError = payment.salePaymentType === "credit" && !credit.saleCreditDueDate;
+    // A row is submittable only with a positive whole quantity and a valid
+    // price; totals, the stock check and the payload all use this same list.
+    const productRows = productInput.filter(item => item.productId);
+    const validItems = productRows.filter(item => {
+        const quantity = Number(item.quantity);
+        return Number.isInteger(quantity) && quantity > 0 && toCents(item.salePrice) !== null;
+    });
+    const hasItemError = productRows.some(item => {
+        const quantity = Number(item.quantity);
+        return !(Number.isInteger(quantity) && quantity > 0 && toCents(item.salePrice) !== null);
+    });
+    const hasStockError = validItems.some(item => {
         const product = allProducts.find(p => String(p.productId) === String(item.productId));
-        return product && parseInt(item.quantity || 0) > Number(product.productQuantity || 0);
+        return product && Number(item.quantity) > Number(product.productQuantity || 0);
     });
 
     const submitSale = async () => {
-        if (isSubmitting || hasStockError || hasPaymentError || hasCustomerError) return;
-        const items = productInput.filter(i => i.productId && i.quantity && i.salePrice !== "");
+        if (isSubmitting || hasStockError || hasItemError || hasCreditError || hasPaymentError || hasCustomerError) return;
+        const items = validItems;
         if (items.length === 0) {
             toast.error("Add at least one valid item");
             return;
         }
-        setIsSubmitting(true);
-        try {
-            const requestId = createRequestId("sale");
-            const res = await apiFetch(`${API_URL}/api/sales`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    customerId: numericCustomerId,
-                    items: items.map((i) => ({ productId: i.productId, quantity: Number(i.quantity), salePrice: i.salePrice })),
-                    payment: { salePaymentType: payment.salePaymentType, salePaymentAmount: centsToNumber(paidCents) },
-                    credit: { saleCreditDueDate: credit.saleCreditDueDate },
-                    requestId,
-                })
-            });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(data.message || 'Failed to create sale');
-            showModal(false);
-            resetForm();
-            await fetchSales();
-            toast.success(data.idempotent ? 'Sale already recorded' : 'Sale created successfully');
-        } catch (err) {
-            toast.error(err.message || "Failed to create sale");
-        } finally {
-            setIsSubmitting(false);
+        const result = await saleMutation.run(`${API_URL}/api/sales`, {
+            method: "POST",
+            body: {
+                customerId: numericCustomerId,
+                items: items.map((i) => ({ productId: i.productId, quantity: Number(i.quantity), salePrice: i.salePrice })),
+                payment: { salePaymentType: payment.salePaymentType, salePaymentAmount: centsToNumber(paidCents) },
+                credit: { saleCreditDueDate: credit.saleCreditDueDate },
+            },
+            requestPrefix: "sale",
+        });
+        if (!result.ok) {
+            if (!result.aborted && !result.skipped) toast.error(result.error);
+            return;
         }
+        showModal(false);
+        resetForm();
+        saleMutation.reset();
+        await fetchSales();
+        toast.success(result.data?.idempotent ? 'Sale already recorded' : 'Sale created successfully');
     };
 
+    const closeDetails = () => {
+        detailAbortRef.current?.abort();
+        setSelectedSales(null);
+    };
+    const detailsDialogRef = useDialog(Boolean(selectedSales), closeDetails, false);
+
     const openDetails = async (saleId) => {
+        detailAbortRef.current?.abort();
+        const controller = new AbortController();
+        detailAbortRef.current = controller;
         setDetailsLoadingId(saleId);
         try {
-            const res = await apiFetch(`${API_URL}/api/sales/${saleId}`);
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.message || "Failed to load sale details");
+            const data = await requestJson(`${API_URL}/api/sales/${saleId}`, {
+                signal: controller.signal,
+            });
+            if (controller.signal.aborted) return;
             setSelectedSales(data);
-        } catch (err) {
-            toast.error(err.message || "Failed to load sale details");
+            if (customers.length === 0) void fetchCustomers();
+            if (allProducts.length === 0) void fetchProducts();
+        } catch (error) {
+            if (error?.aborted || controller.signal.aborted) return;
+            toast.error(error.message || "Failed to load sale details");
         } finally {
-            setDetailsLoadingId(null);
+            if (detailAbortRef.current === controller) {
+                detailAbortRef.current = null;
+                setDetailsLoadingId(null);
+            }
         }
     };
 
@@ -198,20 +249,20 @@ function Sales(){
                     <h1 className={styles.title}>Sales</h1>
                 </div>
                 <div className={styles.topActions}>
-                    <button type="button" className={styles.secondaryButton} onClick={refreshAll} disabled={loading}>{loading ? "Loading..." : "Refresh"}</button>
+                    <button type="button" className={styles.secondaryButton} onClick={refreshAll} disabled={loading} aria-busy={loading}>{loading ? "Loading..." : "Refresh"}</button>
                     <button type="button" className={styles.addButton} onClick={openAddModal}>Add sale</button>
                 </div>
             </div>
 
             <div className={styles.adjust}>
-                <input type="text" placeholder="Search customer, date, amount..." className={styles.search} value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)}/>
-                <select className={styles.filter} value={filterBy} onChange={(e) => setFilterBy(e.target.value)}>
+                <input type="text" placeholder="Search customer, date, amount..." aria-label="Search sales" className={styles.search} value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)}/>
+                <select className={styles.filter} value={filterBy} aria-label="Sort sales" onChange={(e) => setFilterBy(e.target.value)}>
                     <option value="date">Sort by date</option>
                     <option value="name">Name</option>
                     <option value="amount">Amount</option>
                     <option value="id">ID</option>
                 </select>
-                <select className={styles.filter} value={paymentFilter} onChange={(e) => setPaymentFilter(e.target.value)}>
+                <select className={styles.filter} value={paymentFilter} aria-label="Filter by payment type" onChange={(e) => setPaymentFilter(e.target.value)}>
                     <option value="">All payments</option>
                     <option value="cash">Cash</option>
                     <option value="mobile_banking">Mobile Banking</option>
@@ -219,11 +270,13 @@ function Sales(){
                 </select>
             </div>
 
+            {readError && <p className={styles.errorBanner} role="alert">{readError}</p>}
+
             {modal && <div className={styles.overlay}>
-                <div className={styles.model}>
+                <div ref={saleDialogRef} className={styles.model} role="dialog" aria-modal="true" aria-label="Add sale" aria-busy={isSubmitting}>
                     <div className={styles.modelHeder}>
                         <h4>Add sale</h4>
-                        <button onClick={closeModal} type="button" disabled={isSubmitting}><FaTimes/></button>
+                        <button onClick={closeModal} type="button" disabled={isSubmitting} aria-label="Close"><FaTimes/></button>
                     </div>
                     <div className={styles.modelForm}>
                         <label className={styles.productName} htmlFor="name">Customer Name</label>
@@ -251,7 +304,8 @@ function Sales(){
                                 <button type="button" className={saleStyle.removeBtn} onClick={() => removeProduct(item.productId)}>Remove</button>
                                 {(() => {
                                     const product = allProducts.find(p => String(p.productId) === String(item.productId));
-                                    if (product && parseInt(item.quantity || 0) > Number(product.productQuantity || 0)) {
+                                    const quantity = Number(item.quantity);
+                                    if (product && Number.isInteger(quantity) && quantity > 0 && quantity > Number(product.productQuantity || 0)) {
                                         return <p style={{ color: "#b42318", fontSize: "12px" }}>Only {product.productQuantity} in stock</p>;
                                     }
                                     return null;
@@ -276,11 +330,14 @@ function Sales(){
                                 <input type="date" id="DueDate" value={credit.saleCreditDueDate} onChange={(e)=>setCredit({...credit,saleCreditDueDate:e.target.value})}/>
                             </div>
                         )}
+                        {hasItemError && <p style={{ color: "#b42318", fontSize: "12px" }}>Each item needs a whole quantity above 0 and a valid price</p>}
                         {hasPaymentError && <p style={{ color: "#b42318", fontSize: "12px" }}>{payment.salePaymentType === "credit" ? `Paid amount cannot exceed the total (${totalSaleAmount})` : `Paid amount must equal total amount (${totalSaleAmount})`}</p>}
                         {hasCustomerError && <p style={{ color: "#b42318", fontSize: "12px" }}>Select a registered customer for credit sales</p>}
+                        {hasCreditError && <p style={{ color: "#b42318", fontSize: "12px" }}>A credit sale needs a due date</p>}
+                        {saleMutation.error && <p className={styles.errorBanner} role="alert">{saleMutation.error}</p>}
                         <p className={saleStyle.total}>Total: {totalSaleAmount} birr</p>
                     </div>
-                    <button type="button" className={saleStyle.submit} disabled={isSubmitting || hasStockError || hasPaymentError || hasCustomerError} onClick={submitSale}>{isSubmitting ? "Saving..." : "Save sale"}</button>
+                    <button type="button" className={saleStyle.submit} disabled={isSubmitting || hasStockError || hasItemError || hasCreditError || hasPaymentError || hasCustomerError} onClick={submitSale}>{isSubmitting ? "Saving..." : "Save sale"}</button>
                 </div>
             </div>}
 
@@ -292,16 +349,22 @@ function Sales(){
                         <th className={styles.names}>Date</th>
                         <th className={styles.names}>Amount</th>
                         <th className={styles.names}>Payment</th>
+                        <th className={styles.names}>Status</th>
                     </tr>
                 </thead>
                 <tbody className={styles.body}>
                     {visibleSales.map(item =>(
-                        <tr key={item.saleId} onClick={() => openDetails(item.saleId)} style={{ cursor: "pointer" }}>
-                            <td className={styles.att}>{item.saleId}</td>
+                        <tr key={item.saleId} className={styles.row}>
+                            <td className={styles.att}>
+                                <button type="button" className={styles.rowButton} onClick={() => openDetails(item.saleId)}>
+                                    {item.saleId}
+                                </button>
+                            </td>
                             <td className={styles.att}>{item.customerName || "Walk-in"}</td>
                             <td className={styles.att}>{item.saleDate}{detailsLoadingId === item.saleId ? " (loading...)" : ""}</td>
                             <td className={styles.att}>{item.saleTotalAmount}</td>
                             <td className={styles.att}>{item.salePaymentType}</td>
+                            <td className={styles.att}>{getSalePaymentStatus(item)}</td>
                         </tr>
                     ))}
                 </tbody>
@@ -312,8 +375,8 @@ function Sales(){
 
             {selectedSales && (
             <div className={styles.overlay}>
-                <div className={styles.model}>
-                    <button onClick={() => setSelectedSales(null)} className={styles.closeBtn} type="button"><FaTimes/></button>
+                <div ref={detailsDialogRef} className={styles.model} role="dialog" aria-modal="true" aria-label="Sale details">
+                    <button onClick={closeDetails} className={styles.closeBtn} type="button" aria-label="Close"><FaTimes/></button>
                     <h3>Sale details</h3>
                     <div className={styles.modelForm}>
                         <label>Sale date</label>
@@ -333,7 +396,7 @@ function Sales(){
                             {(selectedSales.items || []).map((item, index) => {
                                 const product = allProducts.find(p => String(p.productId) === String(item.ProductId));
                                 return (
-                                    <div key={index} className={saleStyle.productCard}>
+                                    <div key={`${item.ProductId}-${index}`} className={saleStyle.productCard}>
                                         <p className={saleStyle.productName}>{product?.productName || `Product #${item.ProductId}`}</p>
                                         <div className={saleStyle.productDetails}>
                                             <span>Qty: {item.quantity}</span>

@@ -198,7 +198,12 @@ const getAllSale = async(req,res)=>{
                 c.customerName,
                 (SELECT sp.salePaymentType FROM sale_payment sp
                  WHERE sp.saleId = s.saleId
-                 ORDER BY sp.salePaymentId ASC LIMIT 1) AS salePaymentType
+                 ORDER BY sp.salePaymentId ASC LIMIT 1) AS salePaymentType,
+                (SELECT COALESCE(SUM(sp.salePaymentAmount), 0) FROM sale_payment sp
+                 WHERE sp.saleId = s.saleId) AS salePaidAmount,
+                (SELECT sc.saleCreditAmount FROM sale_credit sc
+                 WHERE sc.saleId = s.saleId
+                 ORDER BY sc.saleCreditId DESC LIMIT 1) AS saleCreditRemaining
             FROM sale s
             LEFT JOIN customer c ON s.customerId = c.customerId
             ORDER BY s.saleId DESC`
@@ -298,6 +303,11 @@ const getSalesDetails = async (req, res) => {
                     (SELECT ss.salePaymentType FROM sale_payment ss
                      WHERE ss.saleId = s.saleId
                      ORDER BY ss.salePaymentId ASC LIMIT 1) AS salePaymentType,
+                    (SELECT COALESCE(SUM(sp.salePaymentAmount), 0) FROM sale_payment sp
+                     WHERE sp.saleId = s.saleId) AS salePaidAmount,
+                    (SELECT sc.saleCreditAmount FROM sale_credit sc
+                     WHERE sc.saleId = s.saleId
+                     ORDER BY sc.saleCreditId DESC LIMIT 1) AS saleCreditRemaining,
                     c.customerName
              FROM sale s
              LEFT JOIN customer AS c ON s.customerId = c.customerId
