@@ -159,6 +159,9 @@ function Report() {
   const compareAbortRef = useRef(null);
   const exportAbortRef = useRef(null);
   const yearAbortRef = useRef(null);
+  const exportWrapRef = useRef(null);
+  const exportButtonRef = useRef(null);
+  const exportMenuRef = useRef(null);
 
   useEffect(() => {
     return () => {
@@ -169,6 +172,54 @@ function Report() {
       yearAbortRef.current?.abort();
     };
   }, []);
+
+  // Export menu: focus the first item on open, close on outside click or
+  // Escape, and restore focus to the trigger so keyboard users are not lost.
+  useEffect(() => {
+    if (!showExportMenu) return undefined;
+
+    const firstItem = exportMenuRef.current?.querySelector("button:not(:disabled)");
+    firstItem?.focus();
+
+    const handlePointer = (event) => {
+      if (exportWrapRef.current?.contains(event.target)) return;
+      setShowExportMenu(false);
+    };
+    const handleKeyDown = (event) => {
+      if (event.key !== "Escape") return;
+      setShowExportMenu(false);
+      exportButtonRef.current?.focus();
+    };
+
+    document.addEventListener("mousedown", handlePointer);
+    document.addEventListener("touchstart", handlePointer, { passive: true });
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointer);
+      document.removeEventListener("touchstart", handlePointer);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [showExportMenu]);
+
+  const handleExportMenuKeyDown = (event) => {
+    if (event.key === "Escape") {
+      setShowExportMenu(false);
+      exportButtonRef.current?.focus();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const items = Array.from(
+      event.currentTarget.querySelectorAll("button:not(:disabled)")
+    );
+    if (items.length === 0) return;
+    const index = items.indexOf(document.activeElement);
+    const nextIndex =
+      event.key === "ArrowDown"
+        ? (index + 1) % items.length
+        : (index - 1 + items.length) % items.length;
+    items[nextIndex]?.focus();
+  };
 
   // Start the year list at the shop's first saved transaction. Loaded only
   // when the year picker is opened; until then (or on failure) the list falls
@@ -494,36 +545,53 @@ function Report() {
     return `${API_URL}/api/sale-credit/report-details?page=1&limit=5`;
   };
 
+  const activePresetIndex = PRESET_FILTERS.findIndex(
+    (filter) => filter.key === activeFilter
+  );
+
   return (
     <div className={report.container}>
       <header className={report.pageHeader}>
         <div>
           <h1 className={report.title}>Report</h1>
-          <p className={report.subTitle}>
-            Choose a period to load its sales and purchases. Yearly reports use completed
-            Ethiopian years.
+          <p className={report.subTitle} role="status">
+            <span className={report.rangeLabel}>Showing</span>{" "}
+            {rangeLabel || "-"}
+            {loading && (
+              <span className={report.loadingBadge}>
+                {loaded ? "Updating." : "Loading."}
+              </span>
+            )}
           </p>
         </div>
         <div className={report.headerActions}>
           <button
             type="button"
-            className={report.secondaryButton}
+            className={report.iconButton}
             onClick={() => {
               setShowExportMenu(false);
               void loadCurrentRange();
             }}
             disabled={loading}
             aria-busy={loading}
+            aria-label={loading ? "Loading report" : "Refresh report"}
+            title={loading ? "Loading report" : "Refresh report"}
           >
-            <RefreshCw size={16} strokeWidth={2} aria-hidden="true" />
-            {loading ? "Loading…" : "Refresh"}
+            <RefreshCw
+              size={18}
+              strokeWidth={1.8}
+              aria-hidden="true"
+              className={loading ? report.spinning : undefined}
+            />
           </button>
-          <div className={report.exportWrap}>
+          <div className={report.exportWrap} ref={exportWrapRef}>
             <button
+              ref={exportButtonRef}
               type="button"
               className={report.primaryButton}
               onClick={() => setShowExportMenu((open) => !open)}
               disabled={!loaded || loading || Boolean(exporting)}
+              aria-haspopup="menu"
               aria-expanded={showExportMenu}
             >
               {exporting ? "Exporting…" : "Export"}
@@ -531,13 +599,15 @@ function Report() {
             </button>
             {showExportMenu && (
               <div
+                ref={exportMenuRef}
                 className={report.exportMenu}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") setShowExportMenu(false);
-                }}
+                role="menu"
+                aria-label="Export report"
+                onKeyDown={handleExportMenuKeyDown}
               >
                 <button
                   type="button"
+                  role="menuitem"
                   disabled={Boolean(exporting)}
                   onClick={() => {
                     setShowExportMenu(false);
@@ -548,6 +618,7 @@ function Report() {
                 </button>
                 <button
                   type="button"
+                  role="menuitem"
                   disabled={Boolean(exporting)}
                   onClick={() => {
                     setShowExportMenu(false);
@@ -562,20 +633,31 @@ function Report() {
         </div>
       </header>
 
-      <div className={report.filterRow} role="group" aria-label="Report period">
-        {PRESET_FILTERS.map((filter) => (
-          <button
-            key={filter.key}
-            type="button"
-            onClick={() => applyPreset(filter.key)}
-            className={`${report.filterButton} ${
-              activeFilter === filter.key ? report.filterButtonActive : ""
-            }`}
-            aria-pressed={activeFilter === filter.key}
-          >
-            {filter.label}
-          </button>
-        ))}
+      <div className={report.filterRow} aria-label="Report period">
+        <div
+          className={report.pillTrack}
+          role="group"
+          aria-label="Preset periods"
+          style={{ "--pill-index": Math.max(activePresetIndex, 0) }}
+        >
+          {activePresetIndex !== -1 && (
+            <span className={report.pillGlide} aria-hidden="true" />
+          )}
+          {PRESET_FILTERS.map((filter) => {
+            const isActive = activeFilter === filter.key;
+            return (
+              <button
+                key={filter.key}
+                type="button"
+                onClick={() => applyPreset(filter.key)}
+                className={`${report.pillButton} ${isActive ? report.pillButtonActive : ""}`}
+                aria-pressed={isActive}
+              >
+                {filter.label}
+              </button>
+            );
+          })}
+        </div>
 
         <div className={report.filterControl}>
           <button
@@ -665,16 +747,6 @@ function Report() {
             </div>
           )}
         </div>
-      </div>
-
-      <div className={report.rangeRow}>
-        <p className={report.rangeText}>
-          <span className={report.rangeLabel}>Showing</span>
-          {rangeLabel || "—"}
-        </p>
-        {loading && (
-          <span className={report.loadingBadge}>{loaded ? "Updating…" : "Loading…"}</span>
-        )}
       </div>
 
       {error && (
@@ -771,6 +843,7 @@ function Report() {
                     </button>
                   </div>
                 </div>
+                <div className={report.tableWrap}>
                 <table className={report.reportTable}>
                   <thead>
                     <tr>
@@ -794,6 +867,7 @@ function Report() {
                       ))}
                   </tbody>
                 </table>
+                </div>
                 {!modalLoading && !modalError && noModelData && (
                   <p className={report.emptyState}>No sales for the selected range.</p>
                 )}
@@ -818,6 +892,7 @@ function Report() {
                     </button>
                   </div>
                 </div>
+                <div className={report.tableWrap}>
                 <table className={report.reportTable}>
                   <thead>
                     <tr>
@@ -841,6 +916,7 @@ function Report() {
                       ))}
                   </tbody>
                 </table>
+                </div>
                 {!modalLoading && !modalError && noModelData && (
                   <p className={report.emptyState}>No purchases for the selected range.</p>
                 )}
@@ -855,6 +931,7 @@ function Report() {
                     {modalLoading && <span className={report.loadingBadge}>Loading…</span>}
                   </h3>
                 </div>
+                <div className={report.tableWrap}>
                 <table className={report.reportTable}>
                   <thead>
                     <tr>
@@ -876,6 +953,7 @@ function Report() {
                       ))}
                   </tbody>
                 </table>
+                </div>
                 {!modalLoading && !modalError && noModelData && (
                   <p className={report.emptyState}>No open credits.</p>
                 )}

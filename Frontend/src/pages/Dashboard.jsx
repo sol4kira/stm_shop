@@ -4,9 +4,8 @@ import toast from "react-hot-toast";
 import {
   CalendarDays,
   ChevronRight,
-  HandCoins,
   Package,
-  Receipt,
+  Plus,
   RefreshCw,
   ShoppingBag,
   ShoppingCart,
@@ -23,7 +22,6 @@ import {
   formatDueLabel,
   getDaysUntilDue,
   getDueSeverity,
-  summarizeCredits,
 } from "../utils/creditDeadline";
 
 const DASHBOARD_ROW_LIMIT = 5;
@@ -88,15 +86,6 @@ function sortByDueDate(list, field) {
 function formatCount(total, singular) {
   if (total > DASHBOARD_ROW_LIMIT) return `Showing ${DASHBOARD_ROW_LIMIT} of ${total}`;
   return `${total} ${total === 1 ? singular : `${singular}s`}`;
-}
-
-function formatCreditCardMeta(summary, emptyText) {
-  if (!summary) return emptyText;
-  if (summary.count === 0) return "No open credits";
-  const openLabel = `${summary.count} open`;
-  if (summary.overdueCount > 0) return `${summary.overdueCount} overdue • ${openLabel}`;
-  if (summary.dueSoonCount > 0) return `${summary.dueSoonCount} due soon • ${openLabel}`;
-  return openLabel;
 }
 
 // One panel shell so all three tables share the same header, 5-row cap,
@@ -254,15 +243,6 @@ function Dashboard() {
     () => sortByDueDate(data.supplierCredit || [], "purchaseCreditDueDate"),
     [data.supplierCredit]
   );
-  const customerSummary = useMemo(
-    () => summarizeCredits(data.customerCredit, "saleCreditDueDate", "saleCreditAmount"),
-    [data.customerCredit]
-  );
-  const supplierSummary = useMemo(
-    () => summarizeCredits(data.supplierCredit, "purchaseCreditDueDate", "purchaseCreditAmount"),
-    [data.supplierCredit]
-  );
-
   const actionLabel = loading
     ? hasLoaded
       ? "Refreshing…"
@@ -300,17 +280,27 @@ function Dashboard() {
         <div className={styles.headerActions}>
           <button
             type="button"
-            className={`${styles.refreshBtn} ${hasLoaded ? "" : styles.refreshPrimary}`}
+            className={styles.newSaleBtn}
+            onClick={() => navigate("/Sales?new=1")}
+          >
+            <Plus size={18} strokeWidth={2} aria-hidden="true" />
+            <span>New sale</span>
+          </button>
+          <button
+            type="button"
+            className={styles.refreshBtn}
             onClick={() => void loadDashboard()}
             disabled={loading}
+            aria-busy={loading}
+            aria-label={actionLabel}
+            title={actionLabel}
           >
             <RefreshCw
-              size={16}
+              size={18}
               strokeWidth={1.8}
               aria-hidden="true"
               className={loading ? styles.spinning : undefined}
             />
-            <span>{actionLabel}</span>
           </button>
         </div>
       </header>
@@ -369,67 +359,6 @@ function Dashboard() {
             </span>
           </button>
 
-          <button
-            type="button"
-            className={styles.totalCard}
-            onClick={() => navigate("/credits/customer")}
-            aria-label="Open the Customer Credits page"
-          >
-            <span className={styles.cardLabel}>
-              <HandCoins size={16} strokeWidth={1.8} aria-hidden="true" />
-              Customer credits
-            </span>
-            <span className={styles.cardValue}>
-              {customerSummary === null ? "—" : formatMoney(customerSummary.totalAmount)}
-            </span>
-            <span className={styles.cardFoot}>
-              <span
-                className={`${styles.cardMeta} ${
-                  customerSummary?.overdueCount > 0 ? styles.cardMetaOverdue : ""
-                }`}
-              >
-                {summaryMeta(
-                  "customerCredit",
-                  formatCreditCardMeta(customerSummary, "Not loaded")
-                )}
-              </span>
-              <span className={styles.cardLink}>
-                Open credits
-                <ChevronRight size={16} aria-hidden="true" />
-              </span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className={styles.totalCard}
-            onClick={() => navigate("/credits/supplier")}
-            aria-label="Open the Supplier Credits page"
-          >
-            <span className={styles.cardLabel}>
-              <Receipt size={16} strokeWidth={1.8} aria-hidden="true" />
-              Supplier credits
-            </span>
-            <span className={styles.cardValue}>
-              {supplierSummary === null ? "—" : formatMoney(supplierSummary.totalAmount)}
-            </span>
-            <span className={styles.cardFoot}>
-              <span
-                className={`${styles.cardMeta} ${
-                  supplierSummary?.overdueCount > 0 ? styles.cardMetaOverdue : ""
-                }`}
-              >
-                {summaryMeta(
-                  "supplierCredit",
-                  formatCreditCardMeta(supplierSummary, "Not loaded")
-                )}
-              </span>
-              <span className={styles.cardLink}>
-                Open credits
-                <ChevronRight size={16} aria-hidden="true" />
-              </span>
-            </span>
-          </button>
         </div>
 
         <Panel

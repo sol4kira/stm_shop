@@ -97,6 +97,49 @@
     border-color: #c4c4c4;
 }
 
+/* Ghost action: icon only, no border, no box. */
+.iconButton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--tap-target, 44px);
+    height: var(--tap-target, 44px);
+    min-height: var(--tap-target, 44px);
+    padding: 0;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+    transition: color 140ms ease;
+}
+
+.iconButton:hover:not(:disabled) {
+    background: transparent;
+    color: #7a4d00;
+}
+
+.iconButton:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.spinning {
+    animation: spin 900ms linear infinite;
+}
+
+@keyframes spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .spinning {
+        animation: none;
+    }
+}
+
 .primaryButton:disabled,
 .secondaryButton:disabled {
     opacity: 0.55;
@@ -113,8 +156,8 @@
     position: absolute;
     top: calc(100% + 8px);
     right: 0;
-    z-index: 40;
-    min-width: 200px;
+    z-index: var(--z-export-menu, 70);
+    min-width: 210px;
     padding: 6px;
     background: var(--surface);
     border: 1px solid var(--line);
@@ -126,7 +169,7 @@
 }
 
 .exportMenu button {
-    min-height: 40px;
+    min-height: var(--tap-target, 44px);
     padding: 0 12px;
     border: none;
     border-radius: 8px;
@@ -136,17 +179,25 @@
     font-size: 14px;
     text-align: left;
     cursor: pointer;
+    white-space: nowrap;
 }
 
-.exportMenu button:hover {
+.exportMenu button:hover:not(:disabled),
+.exportMenu button:focus-visible {
     background: #f5f5f5;
+    outline: none;
+}
+
+.exportMenu button:disabled {
+    opacity: 0.55;
+    cursor: default;
 }
 
 /* ---------- Filters ---------- */
 
 .filterRow {
     position: relative;
-    z-index: 5;
+    z-index: var(--z-toolbar, 30);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -158,10 +209,81 @@
     position: relative;
 }
 
-.filterButton {
-    min-height: 44px;
+/* ---------- Preset pills: one thumb that glides between presets ---------- */
+
+.pillTrack {
+    --pill-count: 3;
+    --pill-index: 0;
+    position: relative;
+    display: inline-grid;
+    grid-template-columns: repeat(var(--pill-count), minmax(0, 1fr));
+    align-items: center;
+    padding: 4px;
+    border: 1px solid #e0d6c2;
+    border-radius: 999px;
+    background: #f7f1e5;
+    isolation: isolate;
+}
+
+.pillGlide {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 4px;
+    width: calc((100% - 8px) / var(--pill-count));
+    z-index: 0;
+    border-radius: 999px;
+    background: var(--accent);
+    box-shadow: 0 2px 8px rgba(245, 166, 35, 0.35);
+    transform: translateX(calc(var(--pill-index) * 100%));
+    transition: transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    pointer-events: none;
+}
+
+.pillButton {
+    position: relative;
+    z-index: 1;
+    min-height: var(--tap-target, 44px);
     padding: 0 18px;
-    background: var(--surface);
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: #4a4a4a;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color 160ms ease;
+}
+
+.pillButton:hover {
+    color: #1a1a1a;
+}
+
+.pillButton:focus-visible {
+    outline: 2px solid rgba(245, 166, 35, 0.7);
+    outline-offset: 2px;
+}
+
+.pillButtonActive,
+.pillButtonActive:hover {
+    color: #111;
+    font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pillGlide {
+        transition: none;
+    }
+}
+
+/* Ghost outline: accent color appears only on hover/focus. */
+.filterButton {
+    min-height: var(--tap-target, 44px);
+    padding: 0 18px;
+    background: transparent;
     border: 1px solid #d7d7d7;
     border-radius: 10px;
     color: #2a2a2a;
@@ -170,30 +292,50 @@
     font-weight: 600;
     line-height: 1;
     cursor: pointer;
+    white-space: nowrap;
     transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
-.filterButton:hover {
-    background: #f5f5f5;
-    border-color: #c4c4c4;
+.filterButton:hover,
+.filterButton:focus-visible {
+    background: #fff8ec;
+    border-color: var(--accent);
+    color: #7a4d00;
 }
 
-.filterButtonActive {
+/* Today is the primary preset. */
+.filterButtonPrimary {
     background: var(--accent);
     border-color: var(--accent);
     color: #111;
 }
 
-.filterButtonActive:hover {
+.filterButtonPrimary:hover,
+.filterButtonPrimary:focus-visible {
     background: var(--accent-hover);
     border-color: var(--accent-hover);
+    color: #111;
+}
+
+/* Non-Today presets show a neutral pressed state (no accent color at rest). */
+.filterButtonActive {
+    background: #f2f2f2;
+    border-color: #1a1a1a;
+    color: #1a1a1a;
+}
+
+.filterButtonActive:hover,
+.filterButtonActive:focus-visible {
+    background: #fff8ec;
+    border-color: var(--accent);
+    color: #7a4d00;
 }
 
 .expandSection {
     position: absolute;
     top: calc(100% + 8px);
     left: 0;
-    z-index: 30;
+    z-index: var(--z-export-menu, 70);
     min-width: 420px;
     max-width: calc(100vw - 48px);
     padding: 14px;
@@ -225,23 +367,7 @@
 
 /* ---------- Active range summary ---------- */
 
-.rangeRow {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-    min-height: 24px;
-    margin-bottom: 20px;
-}
-
-.rangeText {
-    margin: 0;
-    color: #4a4a4a;
-    font-size: 14px;
-}
-
 .rangeLabel {
-    margin-right: 6px;
     color: var(--ink);
     font-weight: 700;
 }
@@ -257,11 +383,23 @@
     font-weight: 600;
 }
 
+.subTitle .loadingBadge {
+    margin-left: 8px;
+    vertical-align: middle;
+}
+
 .top h3 .loadingBadge {
     margin-left: 10px;
 }
 
 /* ---------- Feedback ---------- */
+
+.rangeText {
+    margin: 0;
+    flex-basis: 100%;
+    color: #8a1f1f;
+    font-size: 12px;
+}
 
 .errorBanner {
     margin: 0 0 16px;
@@ -369,19 +507,24 @@ button.metricCardPrimary:hover:not(:disabled) {
 .overlay {
     position: fixed;
     inset: 0;
-    z-index: 1000;
+    z-index: var(--z-modal-scrim, 80);
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 20px;
+    padding: 16px;
     background: rgba(0, 0, 0, 0.45);
+    overflow: hidden;
 }
 
 .modal {
     position: relative;
+    z-index: var(--z-modal, 90);
+    margin: auto;
     width: min(920px, 100%);
-    max-height: 85vh;
+    max-height: calc(100dvh - 32px);
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     padding: 24px;
     background: var(--surface);
     border: 1px solid #e6e6e6;
@@ -391,14 +534,15 @@ button.metricCardPrimary:hover:not(:disabled) {
 
 .closeButton {
     position: absolute;
-    top: 14px;
-    right: 14px;
+    top: 10px;
+    right: 10px;
     display: grid;
     place-items: center;
-    width: 40px;
-    height: 40px;
+    width: var(--tap-target, 44px);
+    height: var(--tap-target, 44px);
+    padding: 0;
     border: none;
-    border-radius: 8px;
+    border-radius: 10px;
     background: transparent;
     color: #333;
     font-size: 18px;
@@ -415,8 +559,7 @@ button.metricCardPrimary:hover:not(:disabled) {
     justify-content: space-between;
     gap: 16px;
     flex-wrap: wrap;
-    margin: 8px 0 16px;
-    padding-right: 44px;
+    margin: 8px 52px 16px 0;
 }
 
 .top h3 {
@@ -437,22 +580,47 @@ button.metricCardPrimary:hover:not(:disabled) {
 
 /* ---------- Tables ---------- */
 
+.tableWrap {
+    width: 100%;
+    max-height: 52vh;
+    overflow: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    border: 1px solid #eadfca;
+    border-radius: 12px;
+    background-color: #fffaf0;
+    background-image:
+        linear-gradient(to right, #fffaf0, rgba(255, 250, 240, 0)),
+        linear-gradient(to left, #fffaf0, rgba(255, 250, 240, 0)),
+        radial-gradient(farthest-side at 0 50%, rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0)),
+        radial-gradient(farthest-side at 100% 50%, rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0));
+    background-position: left center, right center, left center, right center;
+    background-repeat: no-repeat;
+    background-size: 28px 100%, 28px 100%, 12px 100%, 12px 100%;
+    background-attachment: local, local, scroll, scroll;
+}
+
 .reportTable {
     width: 100%;
-    border-collapse: collapse;
+    border-collapse: separate;
+    border-spacing: 0;
     font-size: 14px;
 }
 
 .att,
 .names {
     padding: 12px 10px;
-    border-bottom: 1px solid #ededed;
+    border-bottom: 1px solid #e6dcc8;
     text-align: left;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 
 .names {
-    background: #fafafa;
+    position: sticky;
+    top: 0;
+    z-index: var(--z-table-head, 10);
+    background: #fff6e3;
     color: var(--muted);
     font-size: 12px;
     font-weight: 700;
@@ -460,8 +628,26 @@ button.metricCardPrimary:hover:not(:disabled) {
     text-transform: uppercase;
 }
 
+.att:first-child,
+.names:first-child {
+    position: sticky;
+    left: 0;
+    z-index: var(--z-table-first, 20);
+    background: #fffaf0;
+    box-shadow: 1px 0 0 #eadfca;
+}
+
+.names:first-child {
+    z-index: calc(var(--z-table-first, 20) + 1);
+    background: #fff6e3;
+}
+
 .body tr:hover {
-    background: #fafafa;
+    background: rgba(245, 166, 35, 0.06);
+}
+
+.body tr:hover .att:first-child {
+    background: #fdf3e3;
 }
 
 .emptyState {
@@ -607,28 +793,73 @@ button.metricCardPrimary:hover:not(:disabled) {
 
 @media (max-width: 720px) {
     .pageHeader {
-        align-items: stretch;
+        align-items: flex-start;
+        flex-wrap: nowrap;
+        gap: 10px;
+    }
+
+    .pageHeader > div:first-child {
+        flex: 1 1 auto;
+        min-width: 0;
     }
 
     .headerActions {
+        width: auto;
+        flex: 0 0 auto;
+        flex-wrap: nowrap;
+        margin-left: auto;
+    }
+
+    .title {
+        font-size: 24px;
+    }
+
+    .headerActions {
+        gap: 8px;
+    }
+
+    .headerActions .primaryButton {
+        padding: 0 12px;
+        font-size: 13px;
+    }
+
+    /* Presets take one row; Ethiopian year and Custom range sit on one row. */
+    .filterRow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .filterRow .pillTrack {
+        flex: 0 0 100%;
         width: 100%;
     }
 
-    .headerActions > * {
-        flex: 1;
+    .filterControl {
+        display: contents;
     }
 
-    .exportMenu {
-        right: auto;
-        left: 0;
-        width: 100%;
+    .filterRow .pillButton {
+        padding: 0 8px;
+        font-size: 13px;
     }
 
-    .expandSection {
+    .filterRow .filterButton {
+        flex: 1 1 calc(50% - 4px);
+        width: auto;
+        padding: 0 10px;
+        font-size: 13px;
+        order: 1;
+    }
+
+    .filterRow .expandSection {
         position: static;
+        order: 2;
+        flex: 1 0 100%;
         min-width: 0;
         width: 100%;
-        margin-top: 8px;
+        margin-top: 0;
         box-shadow: none;
     }
 
@@ -638,5 +869,39 @@ button.metricCardPrimary:hover:not(:disabled) {
 
     .metricCardPrimary .metricValue {
         font-size: 28px;
+    }
+
+    .overlay {
+        padding: 10px;
+    }
+
+    .modal {
+        padding: 18px;
+        border-radius: 14px;
+        max-height: calc(100dvh - 20px);
+    }
+
+    .top {
+        margin-right: 0;
+        padding-right: 0;
+    }
+
+    .tableWrap {
+        max-height: 46vh;
+        border-radius: 10px;
+    }
+
+    .compareToggle {
+        min-height: var(--tap-target, 44px);
+    }
+}
+
+@media (max-width: 480px) {
+    .modal {
+        padding: 14px;
+    }
+
+    .paginationRow > button {
+        flex: 1;
     }
 }

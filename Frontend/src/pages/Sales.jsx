@@ -1,7 +1,9 @@
-﻿import { useEffect, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import styles from "./product.module.css";
 import saleStyle from "./sales.module.css";
 import { FaTimes } from "react-icons/fa";
+import { Plus, RefreshCw } from "lucide-react";
 import { API_URL } from "../../client";
 import { requestJson } from "../api/request";
 import { useMutation } from "../hooks/useMutation";
@@ -31,6 +33,8 @@ function Sales(){
     const [readError, setReadError] = useState("");
     const readAbortRef = useRef(null);
     const detailAbortRef = useRef(null);
+    const autoOpenedRef = useRef(false);
+    const [searchParams, setSearchParams] = useSearchParams();
     const saleMutation = useMutation();
     const isSubmitting = saleMutation.pending;
 
@@ -41,7 +45,7 @@ function Sales(){
         };
     }, []);
 
-    const fetchCustomers = async () => {
+    const fetchCustomers = useCallback(async () => {
         try {
             const data = await requestJson(`${API_URL}/api/customer`);
             setCustomer(Array.isArray(data) ? data : []);
@@ -49,8 +53,8 @@ function Sales(){
             if (error?.aborted) return;
             toast.error("Failed to load customers");
         }
-    };
-    const fetchProducts = async () => {
+    }, []);
+    const fetchProducts = useCallback(async () => {
         try {
             const data = await requestJson(`${API_URL}/api/products`);
             setAllProducts(Array.isArray(data) ? data : []);
@@ -58,7 +62,7 @@ function Sales(){
             if (error?.aborted) return;
             toast.error("Failed to load products");
         }
-    };
+    }, []);
     const fetchSales = async () => {
         readAbortRef.current?.abort();
         const controller = new AbortController();
@@ -86,12 +90,35 @@ function Sales(){
     const refreshAll = async () => {
         await Promise.all([fetchSales(), fetchCustomers(), fetchProducts()]);
     };
-    const openAddModal = async () => {
-        saleMutation.reset();
+    const resetForm = useCallback(() => {
+        setProductInput([{ productId: "", productName: "", quantity: "", salePrice: "" }]);
+        setPayment({ salePaymentType: "cash", salePaymentAmount: "" });
+        setCredit({ saleCreditDueDate: "" });
+        setSelectedProductId("");
+        setCustomerId("");
+    }, []);
+    const resetSaleMutation = saleMutation.reset;
+    const openAddModal = useCallback(async () => {
+        resetSaleMutation();
         resetForm();
         showModal(true);
         await Promise.all([fetchCustomers(), fetchProducts()]);
-    };
+    }, [fetchCustomers, fetchProducts, resetForm, resetSaleMutation]);
+
+    // Dashboard's "New sale" CTA lands here with ?new=1; open the add modal
+    // once, then drop the flag so a refresh does not reopen it.
+    useEffect(() => {
+        if (searchParams.get("new") !== "1") {
+            autoOpenedRef.current = false;
+            return;
+        }
+        if (autoOpenedRef.current) return;
+        autoOpenedRef.current = true;
+        void openAddModal();
+        const next = new URLSearchParams(searchParams);
+        next.delete("new");
+        setSearchParams(next, { replace: true });
+    }, [searchParams, setSearchParams, openAddModal]);
 
     const sortedSales = [...sales].sort((a, b) => {
         if (filterBy === "name") return (a.customerName || "").localeCompare(b.customerName || "");
@@ -136,16 +163,9 @@ function Sales(){
     const closeModal = () => {
         if (isSubmitting) return;
         showModal(false);
-        saleMutation.reset();
+        resetSaleMutation();
     };
     const saleDialogRef = useDialog(modal, closeModal, isSubmitting);
-    const resetForm = () => {
-        setProductInput([{ productId: "", productName: "", quantity: "", salePrice: "" }]);
-        setPayment({ salePaymentType: "cash", salePaymentAmount: "" });
-        setCredit({ saleCreditDueDate: "" });
-        setSelectedProductId("");
-        setCustomerId("");
-    };
 
     // Totals are summed in cents so 0.10 + 0.20 is exactly 0.30.
     const totalCents = productInput.reduce((sum, item) => {
@@ -249,25 +269,35 @@ function Sales(){
                     <h1 className={styles.title}>Sales</h1>
                 </div>
                 <div className={styles.topActions}>
-                    <button type="button" className={styles.secondaryButton} onClick={refreshAll} disabled={loading} aria-busy={loading}>{loading ? "Loading..." : "Refresh"}</button>
-                    <button type="button" className={styles.addButton} onClick={openAddModal}>Add sale</button>
+                    <button type="button" className={styles.addButton} onClick={openAddModal}>
+                        <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
+                        <span>Add sale</span>
+                    </button>
+                    <button type="button" className={styles.iconButton} onClick={refreshAll} disabled={loading} aria-busy={loading} aria-label="Refresh sales" title="Refresh sales">
+                        <RefreshCw size={18} strokeWidth={1.8} aria-hidden="true" className={loading ? styles.spinning : undefined} />
+                    </button>
                 </div>
             </div>
 
             <div className={styles.adjust}>
-                <input type="text" placeholder="Search customer, date, amount..." aria-label="Search sales" className={styles.search} value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)}/>
-                <select className={styles.filter} value={filterBy} aria-label="Sort sales" onChange={(e) => setFilterBy(e.target.value)}>
-                    <option value="date">Sort by date</option>
-                    <option value="name">Name</option>
-                    <option value="amount">Amount</option>
-                    <option value="id">ID</option>
-                </select>
-                <select className={styles.filter} value={paymentFilter} aria-label="Filter by payment type" onChange={(e) => setPaymentFilter(e.target.value)}>
-                    <option value="">All payments</option>
-                    <option value="cash">Cash</option>
-                    <option value="mobile_banking">Mobile Banking</option>
-                    <option value="credit">Credit</option>
-                </select>
+                <div className={styles.searchField}>
+                    <input type="text" placeholder="Search customer, date, amount..." aria-label="Search sales" className={styles.search} value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)}/>
+                    <span className={styles.searchLabel} aria-hidden="true">Search sales</span>
+                </div>
+                <div className={styles.filterGroup}>
+                    <select className={styles.filter} value={filterBy} aria-label="Sort sales" onChange={(e) => setFilterBy(e.target.value)}>
+                        <option value="date">Sort by date</option>
+                        <option value="name">Name</option>
+                        <option value="amount">Amount</option>
+                        <option value="id">ID</option>
+                    </select>
+                    <select className={styles.filter} value={paymentFilter} aria-label="Filter by payment type" onChange={(e) => setPaymentFilter(e.target.value)}>
+                        <option value="">All payments</option>
+                        <option value="cash">Cash</option>
+                        <option value="mobile_banking">Mobile Banking</option>
+                        <option value="credit">Credit</option>
+                    </select>
+                </div>
             </div>
 
             {readError && <p className={styles.errorBanner} role="alert">{readError}</p>}
@@ -341,6 +371,7 @@ function Sales(){
                 </div>
             </div>}
 
+            <div className={styles.tableWrap}>
             <table className={styles.table}>
                 <thead className={styles.header}>
                     <tr>
@@ -369,6 +400,7 @@ function Sales(){
                     ))}
                 </tbody>
             </table>
+            </div>
             {!loading && loaded && sales.length === 0 && <p className={styles.emptyState}>No sales found.</p>}
             {!loading && loaded && sales.length > 0 && visibleSales.length === 0 && <p className={styles.emptyState}>No sales match your search.</p>}
             {!loaded && !loading && <p className={styles.emptyState}>Click Refresh to load sales.</p>}

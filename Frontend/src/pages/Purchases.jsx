@@ -2,6 +2,7 @@
 import styles from "./product.module.css";
 import purchaseStyle from "./sales.module.css";
 import { FaTimes, FaTrash } from "react-icons/fa";
+import { Plus, RefreshCw } from "lucide-react";
 import { API_URL } from "../../client";
 import { requestJson } from "../api/request";
 import { useMutation } from "../hooks/useMutation";
@@ -252,25 +253,35 @@ function Purchase(){
                     <h1 className={styles.title}>Purchases</h1>
                 </div>
                 <div className={styles.topActions}>
-                    <button type="button" className={styles.secondaryButton} onClick={refreshAll} disabled={loading} aria-busy={loading}>{loading ? "Loading..." : "Refresh"}</button>
-                    <button type="button" className={styles.addButton} onClick={openAddModel}>Add purchase</button>
+                    <button type="button" className={styles.addButton} onClick={openAddModel}>
+                        <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
+                        <span>Add purchase</span>
+                    </button>
+                    <button type="button" className={styles.iconButton} onClick={refreshAll} disabled={loading} aria-busy={loading} aria-label="Refresh purchases" title="Refresh purchases">
+                        <RefreshCw size={18} strokeWidth={1.8} aria-hidden="true" className={loading ? styles.spinning : undefined} />
+                    </button>
                 </div>
             </div>
 
             <div className={styles.adjust}>
-                <input type="text" placeholder="Search supplier, date, amount..." aria-label="Search purchases" className={styles.search} value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)}/>
-                <select className={styles.filter} value={filteredBy} aria-label="Sort purchases" onChange={(e) => setFilteredBy(e.target.value)}>
-                    <option value="date">Sort by date</option>
-                    <option value="name">Supplier</option>
-                    <option value="amount">Amount</option>
-                    <option value="id">ID</option>
-                </select>
-                <select className={styles.filter} value={paymentFilter} aria-label="Filter by payment type" onChange={(e) => setPaymentFilter(e.target.value)}>
-                    <option value="">All payments</option>
-                    <option value="cash">Cash</option>
-                    <option value="mobile_banking">Mobile Banking</option>
-                    <option value="credit">Credit</option>
-                </select>
+                <div className={styles.searchField}>
+                    <input type="text" placeholder="Search supplier, date, amount..." aria-label="Search purchases" className={styles.search} value={searchTerm} onChange={(e)=>setSearchTerm(e.target.value)}/>
+                    <span className={styles.searchLabel} aria-hidden="true">Search purchases</span>
+                </div>
+                <div className={styles.filterGroup}>
+                    <select className={styles.filter} value={filteredBy} aria-label="Sort purchases" onChange={(e) => setFilteredBy(e.target.value)}>
+                        <option value="date">Sort by date</option>
+                        <option value="name">Supplier</option>
+                        <option value="amount">Amount</option>
+                        <option value="id">ID</option>
+                    </select>
+                    <select className={styles.filter} value={paymentFilter} aria-label="Filter by payment type" onChange={(e) => setPaymentFilter(e.target.value)}>
+                        <option value="">All payments</option>
+                        <option value="cash">Cash</option>
+                        <option value="mobile_banking">Mobile Banking</option>
+                        <option value="credit">Credit</option>
+                    </select>
+                </div>
             </div>
 
             {readError && <p className={styles.errorBanner} role="alert">{readError}</p>}
@@ -301,11 +312,11 @@ function Purchase(){
                         </select>
 
                         {items.map((item, index) => item.productId ? (
-                            <div key={`${item.productId}-${index}`} style={{ display: "flex", gap: "10px", marginTop: "8px", flexWrap: "wrap", alignItems: "center" }}>
-                                <span style={{ minWidth: 120 }}>{product.find(p => String(p.productId) === String(item.productId))?.productName}</span>
-                                <input type="number" placeholder="Qty" value={item.quantity} onChange={(e) => handleItemChange(index, "quantity", e.target.value)} />
-                                <input type="number" placeholder="Price" value={item.purchasePrice} onChange={(e) => handleItemChange(index, "purchasePrice", e.target.value)} />
-                                <button onClick={() => { const next = items.filter((_, i) => i !== index); setItems(next.length ? next : [{ productId: "", quantity: "", purchasePrice: "" }]); }} type="button" className={purchaseStyle.removeBtn}><FaTrash size={14}/></button>
+                            <div key={`${item.productId}-${index}`} className={purchaseStyle.productRow}>
+                                <span>{product.find(p => String(p.productId) === String(item.productId))?.productName}</span>
+                                <input type="number" placeholder="Qty" aria-label="Quantity" value={item.quantity} onChange={(e) => handleItemChange(index, "quantity", e.target.value)} />
+                                <input type="number" placeholder="Price" aria-label="Purchase price" value={item.purchasePrice} onChange={(e) => handleItemChange(index, "purchasePrice", e.target.value)} />
+                                <button onClick={() => { const next = items.filter((_, i) => i !== index); setItems(next.length ? next : [{ productId: "", quantity: "", purchasePrice: "" }]); }} type="button" className={purchaseStyle.removeBtn} aria-label="Remove product"><FaTrash size={14} aria-hidden="true"/></button>
                             </div>
                         ) : null)}
                         <div>
@@ -351,6 +362,7 @@ function Purchase(){
                 </div>
             </div>}
 
+            <div className={styles.tableWrap}>
             <table className={styles.table}>
                 <thead className={styles.header}>
                     <tr>
@@ -377,6 +389,7 @@ function Purchase(){
                     ))}
                 </tbody>
             </table>
+            </div>
             {!loading && loaded && purchase.length === 0 && <p className={styles.emptyState}>No purchases found.</p>}
             {!loading && loaded && purchase.length > 0 && visiblePurchases.length === 0 && <p className={styles.emptyState}>No purchases match your search.</p>}
             {!loaded && !loading && <p className={styles.emptyState}>Click Refresh to load purchases.</p>}

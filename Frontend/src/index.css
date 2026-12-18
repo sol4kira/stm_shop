@@ -1,0 +1,57 @@
+/* Global design tokens shared by every screen.
+   Breakpoints: 768px (thumb/tablet drawer), 480px (compact phone). */
+:root {
+  --stm-accent: #f5a623;
+  --stm-accent-hover: #ea9c14;
+  --stm-ink: #1a1a1a;
+  --stm-paper: #fffaf0;
+  --stm-surface: #ffffff;
+  --stm-dark: #0e0e0f;
+  --stm-line: #e6dcc8;
+  --stm-danger: #c62828;
+
+  --tap-target: 44px;
+  --drawer-width: min(100vw, max(300px, 65vw));
+  --drawer-duration: 400ms;
+  --drawer-ease: ease-out;
+
+  /* Single stacking order: nothing may invent a larger z-index. */
+  --z-table-head: 10;
+  --z-table-first: 20;
+  --z-toolbar: 30;
+  --z-header: 40;
+  --z-drawer-scrim: 50;
+  --z-drawer: 60;
+  --z-export-menu: 70;
+  --z-modal-scrim: 80;
+  --z-modal: 90;
+  --z-toast: 100;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  background-color: #f5f5f5;
+  color: var(--stm-ink);
+  -webkit-text-size-adjust: 100%;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+button {
+  touch-action: manipulation;
+}
+
+img,
+svg {
+  max-width: 100%;
+}

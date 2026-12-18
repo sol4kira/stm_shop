@@ -1,6 +1,7 @@
 ﻿import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "./product.module.css";
 import { FaTimes } from "react-icons/fa";
+import { Plus, RefreshCw } from "lucide-react";
 import { API_URL } from "../../client";
 import { requestJson } from "../api/request";
 import { useMutation } from "../hooks/useMutation";
@@ -177,15 +178,6 @@ function Suppliers() {
         <div className={styles.topActions}>
           <button
             type="button"
-            className={styles.secondaryButton}
-            onClick={() => void fetchSupplier()}
-            disabled={loading}
-            aria-busy={loading}
-          >
-            {loading ? "Loading..." : "Refresh"}
-          </button>
-          <button
-            type="button"
             className={styles.addButton}
             onClick={() => {
               formMutation.reset();
@@ -193,20 +185,42 @@ function Suppliers() {
               setShowAddModel(true);
             }}
           >
-            Add supplier
+            <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
+            <span>Add supplier</span>
+          </button>
+          <button
+            type="button"
+            className={styles.iconButton}
+            onClick={() => void fetchSupplier()}
+            disabled={loading}
+            aria-busy={loading}
+            aria-label="Refresh suppliers"
+            title="Refresh suppliers"
+          >
+            <RefreshCw
+              size={18}
+              strokeWidth={1.8}
+              aria-hidden="true"
+              className={loading ? styles.spinning : undefined}
+            />
           </button>
         </div>
       </div>
 
       <div className={styles.adjust}>
-        <input
-          type="text"
-          placeholder="Search name, phone, ID..."
-          className={styles.search}
-          value={searchTerm}
-          aria-label="Search suppliers"
-          onChange={(event) => setSearchTerm(event.target.value)}
-        />
+        <div className={styles.searchField}>
+          <input
+            type="text"
+            placeholder="Search name, phone, ID..."
+            className={styles.search}
+            value={searchTerm}
+            aria-label="Search suppliers"
+            onChange={(event) => setSearchTerm(event.target.value)}
+          />
+          <span className={styles.searchLabel} aria-hidden="true">
+            Search suppliers
+          </span>
+        </div>
         <select
           className={styles.filter}
           value={sortBy}

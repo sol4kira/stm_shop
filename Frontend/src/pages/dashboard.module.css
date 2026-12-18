@@ -30,13 +30,14 @@
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 16px;
-    flex-wrap: wrap;
+    gap: 12px;
+    flex-wrap: nowrap;
     margin-bottom: 18px;
 }
 
 .headerMeta {
     display: flex;
+    flex: 1 1 auto;
     flex-direction: column;
     gap: 6px;
     min-width: 0;
@@ -82,20 +83,24 @@
 .headerActions {
     display: flex;
     align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
+    flex: 0 0 auto;
+    gap: 6px;
+    flex-wrap: nowrap;
 }
 
+/* Ghost action: icon only, no border, no box. */
 .refreshBtn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
+    width: 44px;
+    height: 44px;
     min-height: 44px;
-    padding: 0 18px;
-    border: 1px solid #d7d7d7;
+    padding: 0;
+    border: none;
     border-radius: 10px;
-    background: var(--surface);
+    background: transparent;
     color: var(--ink);
     font-family: inherit;
     font-size: 14px;
@@ -103,33 +108,42 @@
     line-height: 1;
     cursor: pointer;
     white-space: nowrap;
-    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
+    transition: color 140ms ease, opacity 140ms ease;
 }
 
 .refreshBtn:hover:not(:disabled) {
-    background: #f5f5f5;
-    border-color: #c4c4c4;
-}
-
-.refreshBtn:active:not(:disabled) {
-    transform: scale(0.98);
-}
-
-/* Before the first load this is the only action on the page, so it earns the accent. */
-.refreshPrimary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #111;
-}
-
-.refreshPrimary:hover:not(:disabled) {
-    background: var(--accent-hover);
-    border-color: var(--accent-hover);
+    background: transparent;
+    color: #7a4d00;
 }
 
 .refreshBtn:disabled {
     opacity: 0.55;
     cursor: default;
+}
+
+.newSaleBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 14px;
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    background: var(--accent);
+    color: #111;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.newSaleBtn:hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
 }
 
 .spinning {
@@ -147,7 +161,6 @@
         animation: none;
     }
 
-    .refreshBtn:active:not(:disabled),
     .totalCard:active {
         transform: none;
     }
@@ -243,11 +256,6 @@
     font-variant-numeric: tabular-nums;
 }
 
-.cardMetaOverdue {
-    color: var(--danger);
-    font-weight: 600;
-}
-
 .cardLink {
     display: inline-flex;
     align-items: center;
@@ -320,8 +328,8 @@
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    min-height: 40px;
-    padding: 0 6px;
+    min-height: 44px;
+    padding: 0 8px;
     border-radius: 8px;
     color: var(--ink);
     font-size: 12px;
@@ -346,12 +354,29 @@
 /* ---------- Tables ---------- */
 
 .tableWrap {
-    overflow-x: auto;
+    width: 100%;
+    max-height: 420px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    border: 1px solid #eadfca;
+    border-radius: 10px;
+    background-color: #fffaf0;
+    background-image:
+        linear-gradient(to right, #fffaf0, rgba(255, 250, 240, 0)),
+        linear-gradient(to left, #fffaf0, rgba(255, 250, 240, 0)),
+        radial-gradient(farthest-side at 0 50%, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0)),
+        radial-gradient(farthest-side at 100% 50%, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0));
+    background-position: left center, right center, left center, right center;
+    background-repeat: no-repeat;
+    background-size: 24px 100%, 24px 100%, 10px 100%, 10px 100%;
+    background-attachment: local, local, scroll, scroll;
 }
 
 .table {
     width: 100%;
-    border-collapse: collapse;
+    border-collapse: separate;
+    border-spacing: 0;
     font-size: 14px;
 }
 
@@ -359,12 +384,16 @@
 .table td {
     padding: 10px;
     text-align: left;
-    border-bottom: 1px solid #ededed;
+    border-bottom: 1px solid #e6dcc8;
     vertical-align: middle;
+    white-space: nowrap;
 }
 
 .table th {
-    background: #fafafa;
+    position: sticky;
+    top: 0;
+    z-index: var(--z-table-head, 10);
+    background: #fff6e3;
     color: var(--muted);
     font-size: 12px;
     font-weight: 700;
@@ -372,12 +401,30 @@
     text-transform: uppercase;
 }
 
+.table th:first-child,
+.table td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: var(--z-table-first, 20);
+    background: #fffaf0;
+    box-shadow: 1px 0 0 #eadfca;
+}
+
+.table th:first-child {
+    z-index: calc(var(--z-table-first, 20) + 1);
+    background: #fff6e3;
+}
+
 .table tbody tr:last-child td {
     border-bottom: none;
 }
 
 .table tbody tr:hover {
-    background: #fafafa;
+    background: rgba(245, 166, 35, 0.06);
+}
+
+.table tbody tr:hover td:first-child {
+    background: #fdf3e3;
 }
 
 .table .num {
@@ -465,19 +512,16 @@
 
 @media (max-width: 640px) {
     .pageHeader {
-        align-items: stretch;
-    }
-
-    .headerActions {
-        width: 100%;
-    }
-
-    .refreshBtn {
-        width: 100%;
+        align-items: flex-start;
     }
 
     .title {
-        font-size: 26px;
+        font-size: 24px;
+    }
+
+    .newSaleBtn {
+        padding: 0 12px;
+        font-size: 13px;
     }
 
     .cardValue {
@@ -486,5 +530,15 @@
 
     .panel {
         padding: 16px;
+    }
+}
+
+@media (max-width: 360px) {
+    .title {
+        font-size: 22px;
+    }
+
+    .newSaleBtn {
+        padding: 0 10px;
     }
 }

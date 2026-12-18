@@ -125,20 +125,20 @@
 }
 
 .passwordInput {
-  padding-right: 44px;
+  padding-right: 48px;
 }
 
 .toggle {
   position: absolute;
-  right: 4px;
+  right: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   background-color: transparent;
   color: var(--login-muted);
   cursor: pointer;

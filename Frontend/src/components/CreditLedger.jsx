@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styles from "../pages/product.module.css";
 import { FaTimes } from "react-icons/fa";
+import { RefreshCw } from "lucide-react";
 import { API_URL } from "../../client";
 import { requestJson } from "../api/request";
 import { useMutation } from "../hooks/useMutation";
@@ -290,25 +291,37 @@ function CreditLedger({ config }) {
         <div className={styles.topActions}>
           <button
             type="button"
-            className={styles.secondaryButton}
+            className={styles.iconButton}
             onClick={() => void refreshAll()}
             disabled={loading}
             aria-busy={loading}
+            aria-label={`Refresh ${config.title.toLowerCase()}`}
+            title={`Refresh ${config.title.toLowerCase()}`}
           >
-            {loading ? "Loading..." : "Refresh"}
+            <RefreshCw
+              size={18}
+              strokeWidth={1.8}
+              aria-hidden="true"
+              className={loading ? styles.spinning : undefined}
+            />
           </button>
         </div>
       </div>
 
       <div className={styles.adjust}>
-        <input
-          type="text"
-          placeholder="Search name, amount, date..."
-          className={styles.search}
-          value={searchTerm}
-          aria-label={config.searchLabel}
-          onChange={(event) => setSearchTerm(event.target.value)}
-        />
+        <div className={styles.searchField}>
+          <input
+            type="text"
+            placeholder="Search name, amount, date..."
+            className={styles.search}
+            value={searchTerm}
+            aria-label={config.searchLabel}
+            onChange={(event) => setSearchTerm(event.target.value)}
+          />
+          <span className={styles.searchLabel} aria-hidden="true">
+            {config.searchLabel}
+          </span>
+        </div>
         <select
           className={styles.filter}
           value={filteredBy}
@@ -326,6 +339,7 @@ function CreditLedger({ config }) {
         </p>
       )}
 
+      <div className={styles.tableWrap}>
       <table className={styles.table}>
         <thead className={styles.header}>
           <tr>
@@ -378,6 +392,7 @@ function CreditLedger({ config }) {
           )}
         </tbody>
       </table>
+      </div>
 
       {!loading && loaded && credit.length === 0 && (
         <p className={styles.emptyState}>{config.emptyMessage}</p>

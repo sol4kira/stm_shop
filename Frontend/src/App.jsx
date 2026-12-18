@@ -44,7 +44,7 @@ function App() {
   const [authState, setAuthState] = useState({ status: "loading", user: null });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readInitialCollapsed);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const isMobile = useMediaQuery("(max-width: 900px)");
+  const isMobile = useMediaQuery("(max-width: 768px)");
   const menuButtonRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
@@ -139,7 +139,7 @@ function App() {
   };
 
   useEffect(() => {
-    const media = window.matchMedia("(max-width: 900px)");
+    const media = window.matchMedia("(max-width: 768px)");
     const handleChange = (event) => {
       if (!event.matches) setMobileNavOpen(false);
     };
@@ -253,8 +253,7 @@ function App() {
           aria-expanded={mobileDrawerOpen}
           aria-controls="app-sidebar"
         >
-          <MenuIcon size={20} strokeWidth={1.8} aria-hidden="true" />
-          <span>Menu</span>
+          <MenuIcon size={22} strokeWidth={1.8} aria-hidden="true" />
         </button>
         <span className={styles.mobileBrand}>STM Shop</span>
       </header>

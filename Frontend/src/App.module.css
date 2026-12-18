@@ -34,7 +34,7 @@
   display: none;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 768px) {
   .main {
     margin-left: 0;
     padding: 16px;
@@ -46,9 +46,9 @@
     gap: 12px;
     position: sticky;
     top: 0;
-    z-index: 15;
+    z-index: var(--z-header, 40);
     min-height: 56px;
-    padding: 6px 16px;
+    padding: 6px 12px;
     background-color: var(--shell-surface);
     border-bottom: 1px solid var(--shell-line);
   }
@@ -56,16 +56,17 @@
   .mobileMenuButton {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
     min-height: 44px;
-    padding: 0 14px;
+    padding: 0;
     border: 1px solid var(--shell-line);
     border-radius: 10px;
     background-color: var(--shell-surface);
     color: var(--shell-ink);
     font: inherit;
-    font-size: 14px;
-    font-weight: 600;
     cursor: pointer;
   }
 
@@ -89,7 +90,7 @@
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 19;
+    z-index: var(--z-drawer-scrim, 50);
     margin: 0;
     padding: 0;
     border: 0;

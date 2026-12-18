@@ -1,4 +1,8 @@
-﻿.model {
+﻿/* Sales / Purchases modal helpers. Scrim and modal shell come from
+   product.module.css; these rules only cover the inner form controls.
+   One primary amber Save, ghost secondary controls, 44px touch targets. */
+
+.model {
     background-color: #fff;
     padding: 24px;
     border-radius: 16px;
@@ -6,43 +10,53 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    max-height: 90vh;
+    max-height: calc(100dvh - 32px);
     overflow-y: auto;
+    overscroll-behavior: contain;
     border: 1px solid #e8e8e8;
     position: relative;
 }
-.model h3 { margin: 0 28px 6px 0; font-size: 22px; color: #1a1a1a; }
-.bot{
+.model h3 { margin: 0 44px 6px 0; font-size: 22px; color: #1a1a1a; }
+
+.bot, .addNew {
     display: flex;
     gap: 10px;
     margin-top: 10px;
     flex-wrap: wrap;
 }
-.submit{
-    background-color:#1a1a1a;
-    color: #fff;
-    min-height: 42px;
+.addNew { flex-direction: column; gap: 8px; }
+
+/* Save is the only filled action in every create/edit modal. */
+.submit {
+    background-color: #f5a623;
+    color: #111;
+    min-height: 44px;
     padding: 10px 18px;
     border-radius: 10px;
-    border: 1px solid #1a1a1a;
-    font-weight: 600;
+    border: 1px solid #f5a623;
+    font-weight: 700;
+    font-family: 'Roboto', sans-serif;
     cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease;
 }
-.submit:hover:not(:disabled) { background: #333; }
+.submit:hover:not(:disabled) {
+    background: #ea9c14;
+    border-color: #ea9c14;
+}
 .submit:disabled { opacity: 0.6; cursor: default; }
 
-.addButton{
-    min-height: 40px;
+.addButton {
+    min-height: 44px;
     font-family: 'Roboto', sans-serif;
     border-radius: 10px;
-    background-color: #fff;
+    background-color: transparent;
     color: #1a1a1a;
     border: 1px solid #d8ccb3;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     white-space: nowrap;
-    padding: 8px 14px;
+    padding: 10px 14px;
     font-weight: 600;
     cursor: pointer;
 }
@@ -60,36 +74,38 @@
 .model select {
     margin-bottom: 2px;
     padding: 10px 12px;
-    min-height: 42px;
+    min-height: 44px;
     border-radius: 10px;
     border: 1px solid #d8ccb3;
     font-size: 14px;
     background: #fff;
+    color: #1a1a1a;
+    min-width: 0;
 }
-.model input:focus, .model select:focus {
-    outline: 2px solid rgba(245,166,35,0.25);
+.model input:focus,
+.model select:focus {
+    outline: 2px solid rgba(245, 166, 35, 0.25);
     border-color: #F5A623;
 }
-.labels{
-    display: block;
-}
+.labels { display: block; }
 .field {
     display: flex;
     flex-direction: column;
     margin-bottom: 8px;
 }
 
-.closeBtn{
+.closeBtn {
     background: transparent;
     color: #1a1a1a;
-    min-height: 42px;
+    min-height: 44px;
     padding: 10px 18px;
     border-radius: 10px;
     border: 1px solid #d8ccb3;
     font-weight: 600;
     cursor: pointer;
 }
-.closeBtn:hover { background: #f6f1e8; }
+.closeBtn:hover:not(:disabled) { background: #f6f1e8; }
+.closeBtn:disabled { opacity: 0.6; cursor: default; }
 
 .deleteButton {
     display: flex;
@@ -97,74 +113,122 @@
     align-items: center;
     gap: 10px;
 }
-.deleteIcon{
+.deleteIcon {
     color: #c62828;
     background: transparent;
     border: 1px solid #f0d6d6;
     border-radius: 8px;
     cursor: pointer;
     font-size: 13px;
-    min-height: 36px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 6px 10px;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 6px;
 }
-.deleteIcon:hover { background: #fff5f5; }
-.addNew{
+.deleteIcon:hover:not(:disabled) { background: #fff5f5; }
+.deleteIcon:disabled { opacity: 0.6; cursor: default; }
+
+.fieldError { color: #c62828; font-size: 12px; margin-top: 2px; }
+.topActions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.secondaryButton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 10px 16px;
+    background: transparent;
+    color: #7A5C10;
+    border: 1px solid #d8ccb3;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.secondaryButton:hover:not(:disabled) { background: #faf7f1; }
+.secondaryButton:disabled { opacity: 0.6; cursor: default; }
+.emptyState { margin-top: 14px; color: #6f675d; font-size: 14px; }
+
+.adjust {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin: 0;
+}
+.adjust select, .adjust input {
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 1px solid #d8ccb3;
+    border-radius: 10px;
+    background: #fff;
+    color: #1a1a1a;
+    min-width: 0;
+    font-size: 14px;
+}
+
+/* Add / remove item buttons: thumb-sized, neutral ghost. */
+.addBtn, .removeBtn {
+    min-height: 44px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: 1px solid #d8ccb3;
+    background: transparent;
+    color: #1a1a1a;
+    cursor: pointer;
+    font-weight: 600;
+    font-family: 'Roboto', sans-serif;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.removeBtn {
+    min-width: 44px;
+    padding: 8px 10px;
+    color: #c62828;
+    border-color: #f0d6d6;
+}
+.addBtn:hover:not(:disabled) { background: #f6f1e8; }
+.removeBtn:hover:not(:disabled) { background: #fff5f5; }
+.addBtn:disabled, .removeBtn:disabled { opacity: 0.6; cursor: default; }
+
+.productRow {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 8px 0;
+    border-bottom: 1px solid #efe8da;
+}
+.productRow span { min-width: 120px; font-weight: 600; color: #333; }
+.productRow input { width: 104px; }
+.productRow > p { flex-basis: 100%; margin: 0; }
+
+.creditSection {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid #efe8da;
     display: flex;
     flex-direction: column;
     gap: 8px;
 }
-.fieldError { color: #c62828; font-size: 12px; margin-top: 2px; }
-.topActions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.secondaryButton {
-  min-width: 120px; min-height: 44px; padding: 10px 16px; background: transparent; color: #7A5C10;
-  border: 1px solid #d8ccb3; border-radius: 10px; font-size: 14px; font-weight: 700; cursor: pointer;
-}
-.secondaryButton:hover { background: #faf7f1; }
-.secondaryButton:disabled, .submit:disabled { opacity: .6; cursor: not-allowed; }
-.emptyState { margin-top: 14px; color: #6f675d; font-size: 14px; }
-.adjust {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
-  margin: 10px 0 14px;
-}
-.adjust select, .adjust input {
-  min-height: 42px;
-  padding: 10px 12px;
-  border: 1px solid #d8ccb3;
-  border-radius: 10px;
-  background: #fff;
-}
-.addBtn, .removeBtn {
-  min-height: 38px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  border: 1px solid #d8ccb3;
-  background: #fff;
-  color: #333;
-  cursor: pointer;
-  font-weight: 600;
-}
-.addBtn:hover, .removeBtn:hover { background: #faf7f1; }
-.productRow {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
-  padding: 8px 0;
-  border-bottom: 1px solid #efe8da;
-}
-.productRow span { min-width: 120px; font-weight: 600; color: #333; }
-.productRow input { width: 110px; }
-.creditSection { margin-top: 8px; padding-top: 8px; border-top: 1px solid #efe8da; display: flex; flex-direction: column; gap: 8px; }
 .creditTitle { margin: 0; font-size: 14px; font-weight: 700; color: #333; }
-.total { margin-top: 8px; font-weight: 700; color: #1a1a1a; }
+.total { margin: 8px 0 0; font-weight: 700; color: #1a1a1a; }
 .sectionTitle { margin: 12px 0 6px; font-size: 15px; color: #333; }
 .productList { display: flex; flex-direction: column; gap: 10px; }
 .productCard { padding: 10px 0; border-bottom: 1px solid #efe8da; }
 .productName { margin: 0 0 6px; font-weight: 700; color: #1a1a1a; }
 .productDetails { display: flex; gap: 12px; flex-wrap: wrap; color: #555; font-size: 13px; }
+
+@media (max-width: 480px) {
+    .model { padding: 16px; border-radius: 14px; }
+    .productRow span { flex-basis: 100%; min-width: 0; }
+    .productRow input { flex: 1 1 80px; width: auto; }
+    .addBtn { flex: 1 1 auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .submit { transition: none; }
+}
