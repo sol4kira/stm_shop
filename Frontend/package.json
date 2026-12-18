@@ -1,7 +1,8 @@
 {
   "name": "frontend",
   "private": true,
-  "version": "0.0.0",
+  "version": "2.0.0",
+  "description": "Responsive React frontend for STM Shop Management — live at https://stm-shop.vercel.app/",
   "type": "module",
   "scripts": {
     "dev": "vite",
