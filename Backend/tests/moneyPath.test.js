@@ -32,8 +32,10 @@ function loadController(name, dbMock) {
 
 // Records every statement and answers the ones the happy path needs. Anything
 // else throws, so an unexpected query fails the test instead of passing silently.
-function makeConnection(kind) {
+function makeConnection(kind, options = {}) {
   const calls = [];
+  const units = options.units || {};
+  const missingProducts = new Set((options.missingProducts || []).map(Number));
   const connection = {
     calls,
     beginTransaction: async () => calls.push({ sql: 'BEGIN' }),
@@ -42,6 +44,10 @@ function makeConnection(kind) {
     release: () => calls.push({ sql: 'RELEASE' }),
     query: async (sql, params) => {
       calls.push({ sql, params });
+      if (/SELECT productId, productUnit FROM product WHERE productId = \? FOR UPDATE/i.test(sql)) {
+        if (missingProducts.has(Number(params[0]))) return [[]];
+        return [[{ productId: Number(params[0]), productUnit: units[params[0]] || 'pec' }]];
+      }
       if (/FOR UPDATE/i.test(sql)) return [[]];
       if (new RegExp(`^INSERT INTO ${kind}\\s*\\(`).test(sql)) return [{ insertId: 55 }];
       if (new RegExp(`^INSERT INTO ${kind}_item`).test(sql)) return [{ insertId: 1 }];
@@ -338,7 +344,7 @@ test('createPurchase stores the derived credit amounts', async () => {
         supplierId: 3,
         items: [{ productId: 2, quantity: 3, purchasePrice: '10.10' }],
         payment: { purchasePaymentType: 'credit', purchasePaymentAmount: '10.00' },
-        credit: { purchaseCreditAmount: '1', purchaseCreditDueDate: '2026-02-01' },
+        credit: { purchaseCreditAmount: '1' },
         requestId: 'purchase-credit-1',
       },
     },
@@ -348,8 +354,178 @@ test('createPurchase stores the derived credit amounts', async () => {
   assert.equal(res.statusCode, 201);
   const [creditInsert] = statements(connection, 'INSERT INTO purchase_credit');
   assert.ok(creditInsert);
-  assert.deepEqual(creditInsert.params, ['20.30', '30.30', '2026-02-01', 55, 3]);
+  assert.deepEqual(creditInsert.params, ['20.30', '30.30', 55, 3]);
   assert.equal(res.body.purchaseTotalAmount, 30.3);
+});
+
+test('createPurchase stores a supplied purchase date and leaves the default when omitted', async () => {
+  const datedConnection = makeConnection('purchase');
+  const { createPurchase } = loadController('purchaseControllers', {
+    query: async () => {
+      throw new Error('pool.query should not be used in createPurchase');
+    },
+    getConnection: async () => datedConnection,
+  });
+
+  const dated = makeRes();
+  await createPurchase(
+    {
+      body: {
+        supplierId: 3,
+        purchDate: 'ignored',
+        purchaseDate: '2026-12-01',
+        items: [{ productId: 2, quantity: 1, purchasePrice: 100 }],
+        payment: { purchasePaymentType: 'cash', purchasePaymentAmount: 100 },
+        requestId: 'purchase-dated-1',
+      },
+    },
+    dated
+  );
+  assert.equal(dated.statusCode, 201);
+  const purchaseInsert = datedConnection.calls.find((call) =>
+    call.sql.startsWith('INSERT INTO purchase(')
+  );
+  assert.match(purchaseInsert.sql, /purchaseDate/);
+  assert.deepEqual(purchaseInsert.params, ['2026-12-01', 0, 3, 'purchase-dated-1']);
+
+  const defaultConnection = makeConnection('purchase');
+  const controller = loadController('purchaseControllers', {
+    query: async () => {
+      throw new Error('pool.query should not be used in createPurchase');
+    },
+    getConnection: async () => defaultConnection,
+  });
+  const undated = makeRes();
+  await controller.createPurchase(
+    {
+      body: {
+        supplierId: 3,
+        items: [{ productId: 2, quantity: 1, purchasePrice: 100 }],
+        payment: { purchasePaymentType: 'cash', purchasePaymentAmount: 100 },
+        requestId: 'purchase-undated-1',
+      },
+    },
+    undated
+  );
+  assert.equal(undated.statusCode, 201);
+  const defaultInsert = defaultConnection.calls.find((call) =>
+    call.sql.startsWith('INSERT INTO purchase(')
+  );
+  assert.doesNotMatch(defaultInsert.sql, /purchaseDate/i);
+  assert.deepEqual(defaultInsert.params, [0, 3, 'purchase-undated-1']);
+});
+
+test('createPurchase rejects an invalid purchase date before querying', async () => {
+  let connections = 0;
+  const { createPurchase } = loadController('purchaseControllers', {
+    query: async () => {
+      throw new Error('pool.query should not be used in createPurchase');
+    },
+    getConnection: async () => {
+      connections += 1;
+      return makeConnection('purchase');
+    },
+  });
+
+  const res = makeRes();
+  await createPurchase(
+    {
+      body: {
+        supplierId: 3,
+        purchaseDate: '2026-02-31',
+        items: [{ productId: 2, quantity: 1, purchasePrice: 100 }],
+        payment: { purchasePaymentType: 'cash', purchasePaymentAmount: 100 },
+        requestId: 'purchase-bad-date',
+      },
+    },
+    res
+  );
+  assert.equal(res.statusCode, 400);
+  assert.equal(connections, 0);
+});
+
+test('createPurchase accepts decimal meter quantities and stores them exactly', async () => {
+  const connection = makeConnection('purchase', { units: { 2: 'mt' } });
+  const { createPurchase } = loadController('purchaseControllers', {
+    query: async () => {
+      throw new Error('pool.query should not be used in createPurchase');
+    },
+    getConnection: async () => connection,
+  });
+
+  const res = makeRes();
+  await createPurchase(
+    {
+      body: {
+        supplierId: 3,
+        items: [{ productId: 2, quantity: '2.125', purchasePrice: '10.00' }],
+        payment: { purchasePaymentType: 'cash', purchasePaymentAmount: '21.25' },
+        requestId: 'purchase-meter-1',
+      },
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 201);
+  const itemInsert = connection.calls.find((call) => call.sql.startsWith('INSERT INTO purchase_item'));
+  assert.deepEqual(itemInsert.params, ['10.00', '2.125', 2, 55]);
+  const stockUpdate = connection.calls.find((call) => call.sql.includes('UPDATE product') && call.sql.includes('productQuantity'));
+  assert.deepEqual(stockUpdate.params, ['2.125', 2]);
+  assert.equal(res.body.purchaseTotalAmount, 21.25);
+});
+
+test('createPurchase rejects decimal quantities for piece and carton', async () => {
+  for (const unit of ['pec', 'ctn']) {
+    const connection = makeConnection('purchase', { units: { 2: unit } });
+    const { createPurchase } = loadController('purchaseControllers', {
+      query: async () => {
+        throw new Error('pool.query should not be used in createPurchase');
+      },
+      getConnection: async () => connection,
+    });
+
+    const res = makeRes();
+    await createPurchase(
+      {
+        body: {
+          supplierId: 3,
+          items: [{ productId: 2, quantity: '1.5', purchasePrice: 100 }],
+          payment: { purchasePaymentType: 'cash', purchasePaymentAmount: 100 },
+          requestId: `purchase-fraction-${unit}`,
+        },
+      },
+      res
+    );
+    assert.equal(res.statusCode, 400, unit);
+    assert.ok(connection.calls.some((call) => call.sql === 'ROLLBACK'));
+    assert.ok(!connection.calls.some((call) => call.sql.startsWith('INSERT INTO purchase_item')));
+  }
+});
+
+test('createPurchase rejects an unknown product before writing anything', async () => {
+  const connection = makeConnection('purchase', { missingProducts: [2] });
+  const { createPurchase } = loadController('purchaseControllers', {
+    query: async () => {
+      throw new Error('pool.query should not be used in createPurchase');
+    },
+    getConnection: async () => connection,
+  });
+
+  const res = makeRes();
+  await createPurchase(
+    {
+      body: {
+        supplierId: 3,
+        items: [{ productId: 2, quantity: 1, purchasePrice: 100 }],
+        payment: { purchasePaymentType: 'cash', purchasePaymentAmount: 100 },
+        requestId: 'purchase-missing-product',
+      },
+    },
+    res
+  );
+  assert.equal(res.statusCode, 400);
+  assert.ok(connection.calls.some((call) => call.sql === 'ROLLBACK'));
+  assert.ok(!connection.calls.some((call) => call.sql.startsWith('INSERT INTO purchase')));
 });
 
 test('createPurchase never writes the product archive flag', async () => {

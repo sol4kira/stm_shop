@@ -6,7 +6,12 @@ const {
     centsToAmount,
     centsToNumber,
 } = require('../Utils/money.js');
-const { toIntegerId, isPositiveInteger, isIsoDate, isPaymentType } = require('../Utils/validate.js');
+const { toIntegerId, isIsoDate, isPaymentType } = require('../Utils/validate.js');
+const {
+    toQuantityMilli,
+    quantityMilliToAmount,
+    lineTotalCents,
+} = require('../Utils/units.js');
 
 // Converts a stored DECIMAL amount to a JSON number without introducing float
 // error in the conversion.
@@ -35,7 +40,7 @@ const REPORT_INVALID_RANGE = 'A valid from date and to date (or endExclusive) ar
 
 //Create purchase record
 const createPurchase = async (req,res)=>{
-    const {items,payment,supplierId,credit, requestId} = req.body || {};
+    const {items,payment,supplierId,requestId,purchaseDate} = req.body || {};
     const normalizedRequestId = typeof requestId === 'string' ? requestId.trim() : '';
     let connection = null;
 
@@ -52,50 +57,31 @@ const createPurchase = async (req,res)=>{
             return res.status(400).json({ message: 'At least one purchase item is required' });
         }
 
+        const hasPurchaseDate = purchaseDate !== undefined && purchaseDate !== null && purchaseDate !== '';
+        if (hasPurchaseDate && !isIsoDate(purchaseDate)) {
+            return res.status(400).json({ message: 'A valid purchase date is required' });
+        }
+
         const paymentType = payment?.purchasePaymentType;
         if (!isPaymentType(paymentType)) {
             return res.status(400).json({ message: 'A valid payment type is required' });
         }
-
-        // Price the basket in cents before touching the database, so an invalid
-        // line rejects the whole request without opening a transaction.
-        const lineItems = [];
-        let totalCents = 0;
-        for (const item of items) {
-            const quantity = Number(item.quantity);
-            const priceCents = toCents(item.purchasePrice);
-            if (!isPositiveInteger(quantity) || priceCents === null) {
-                return res.status(400).json({ message: 'Invalid purchase item quantity or price' });
-            }
-            const lineCents = priceCents * quantity;
-            if (!Number.isSafeInteger(lineCents)) {
-                return res.status(400).json({ message: 'Purchase total is too large' });
-            }
-            totalCents += lineCents;
-            lineItems.push({ productId: item.productId, quantity, priceCents });
-        }
-        if (totalCents > MAX_AMOUNT_CENTS) {
-            return res.status(400).json({ message: 'Purchase total is too large' });
-        }
-
         const paidCents = toCents(payment?.purchasePaymentAmount);
         if (paidCents === null) {
             return res.status(400).json({ message: 'A paid amount is required' });
         }
-        if (paidCents > totalCents) {
-            return res.status(400).json({ message: 'Paid amount cannot exceed the purchase total' });
-        }
-        if (paymentType !== 'credit' && paidCents !== totalCents) {
-            return res.status(400).json({ message: 'Paid amount must equal the purchase total' });
-        }
 
-        // Credit is derived on the server: never trust a client-supplied amount.
-        let creditCents = 0;
-        if (paymentType === 'credit') {
-            if (!isIsoDate(credit?.purchaseCreditDueDate)) {
-                return res.status(400).json({ message: 'A credit purchase needs a due date' });
+        // Validate product ids and prices before opening a transaction. Decimal
+        // quantities depend on each product's unit, so they are checked under
+        // the product-row locks below.
+        const requestedItems = [];
+        for (const item of items) {
+            const productId = toIntegerId(item?.productId);
+            const priceCents = toCents(item?.purchasePrice);
+            if (productId === null || productId === 0 || priceCents === null) {
+                return res.status(400).json({ message: 'Invalid purchase item quantity or price' });
             }
-            creditCents = totalCents - paidCents;
+            requestedItems.push({ productId, quantity: item.quantity, priceCents });
         }
 
         connection = await db.getConnection();
@@ -116,10 +102,60 @@ const createPurchase = async (req,res)=>{
             });
         }
 
-        const [purchaseResult] = await connection.query(
-            'INSERT INTO purchase(purchaseTotalAmount,supplierId,requestId) VALUES (?,?,?)',
-            [0,supplierKey,normalizedRequestId]
-        );
+        const lineItems = [];
+        let totalCents = 0;
+        for (const item of requestedItems) {
+            const [productRows] = await connection.query(
+                'SELECT productId, productUnit FROM product WHERE productId = ? FOR UPDATE',
+                [item.productId]
+            );
+            if (productRows.length === 0) {
+                await connection.rollback();
+                return res.status(400).json({ message: 'Invalid purchase item quantity or price' });
+            }
+
+            const quantityMilli = toQuantityMilli(item.quantity, productRows[0].productUnit);
+            const lineCents = quantityMilli === null ? null : lineTotalCents(item.priceCents, quantityMilli);
+            if (quantityMilli === null || lineCents === null) {
+                await connection.rollback();
+                return res.status(400).json({ message: 'Invalid purchase item quantity or price' });
+            }
+
+            const nextTotal = totalCents + lineCents;
+            if (!Number.isSafeInteger(nextTotal) || nextTotal > MAX_AMOUNT_CENTS) {
+                await connection.rollback();
+                return res.status(400).json({ message: 'Purchase total is too large' });
+            }
+
+            totalCents = nextTotal;
+            lineItems.push({
+                productId: item.productId,
+                quantity: quantityMilliToAmount(quantityMilli),
+                priceCents: item.priceCents,
+            });
+        }
+
+        if (paidCents > totalCents) {
+            await connection.rollback();
+            return res.status(400).json({ message: 'Paid amount cannot exceed the purchase total' });
+        }
+        if (paymentType !== 'credit' && paidCents !== totalCents) {
+            await connection.rollback();
+            return res.status(400).json({ message: 'Paid amount must equal the purchase total' });
+        }
+
+        // Credit is derived on the server: never trust a client-supplied amount.
+        const creditCents = paymentType === 'credit' ? totalCents - paidCents : 0;
+
+        const [purchaseResult] = hasPurchaseDate
+            ? await connection.query(
+                'INSERT INTO purchase(purchaseDate,purchaseTotalAmount,supplierId,requestId) VALUES (?,?,?,?)',
+                [purchaseDate,0,supplierKey,normalizedRequestId]
+            )
+            : await connection.query(
+                'INSERT INTO purchase(purchaseTotalAmount,supplierId,requestId) VALUES (?,?,?)',
+                [0,supplierKey,normalizedRequestId]
+            );
 
         const purchaseId = purchaseResult.insertId;
 
@@ -147,8 +183,8 @@ const createPurchase = async (req,res)=>{
         // A credit row only exists when money is actually owed.
         if (paymentType === 'credit' && creditCents > 0) {
             await connection.query(
-                'INSERT INTO purchase_credit(purchaseCreditAmount, purchaseCreditOriginalAmount, purchaseCreditDueDate, purchaseId, supplierId) VALUES (?,?,?,?,?)',
-                [centsToAmount(creditCents), centsToAmount(totalCents), credit.purchaseCreditDueDate, purchaseId, supplierKey]
+                'INSERT INTO purchase_credit(purchaseCreditAmount, purchaseCreditOriginalAmount, purchaseId, supplierId) VALUES (?,?,?,?)',
+                [centsToAmount(creditCents), centsToAmount(totalCents), purchaseId, supplierKey]
             );
         }
 
@@ -221,17 +257,43 @@ const getPurchaseById = async (req,res)=>{
         }
 
         const [items] = await db.query(
-            'SELECT * FROM purchase_item WHERE purchaseId =?',[id]
+            `SELECT pi.purchaseItemId, pi.purchasePrice, pi.quantity, pi.ProductId, pi.purchaseId,
+                    p.productUnit
+             FROM purchase_item pi
+             LEFT JOIN product p ON p.productId = pi.ProductId
+             WHERE pi.purchaseId = ?
+             ORDER BY pi.purchaseItemId ASC`,
+            [id]
         );
 
         const [payment] = await db.query(
-            'SELECT * FROM purchase_payment WHERE purchaseId = ?', [id]
+            `SELECT purchasePaymentId, purchasePaymentType, purchasePaymentAmount,
+                    DATE_FORMAT(purchasePaymentDate, '%Y-%m-%d') AS purchasePaymentDate,
+                    TIME_FORMAT(purchasePaymentDate, '%H:%i:%s') AS purchasePaymentTime,
+                    purchaseId
+             FROM purchase_payment
+             WHERE purchaseId = ?
+             ORDER BY purchasePaymentId ASC`,
+            [id]
+        );
+
+        const [creditPayments] = await db.query(
+            `SELECT pcp.purchaseCreditPaymentId, pcp.purchaseCreditPaymentAmount,
+                    DATE_FORMAT(pcp.purchaseCreditPaymentDate, '%Y-%m-%d') AS paymentDate,
+                    TIME_FORMAT(pcp.purchaseCreditPaymentDate, '%H:%i:%s') AS paymentTime,
+                    pcp.purchaseCreditId
+             FROM purchase_credit_payment pcp
+             INNER JOIN purchase_credit pc ON pc.purchaseCreditId = pcp.purchaseCreditId
+             WHERE pc.purchaseId = ?
+             ORDER BY pcp.purchaseCreditPaymentId ASC`,
+            [id]
         );
 
         res.status(200).json({
             purchase,
             items,
-            payment
+            payment,
+            creditPayments
         });
     }catch(error){
         return serverError(res, error, 'purchaseControllers');

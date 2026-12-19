@@ -29,7 +29,7 @@ test('createPurchase is idempotent for same requestId and does not double-write 
     release: () => calls.push('release'),
   };
   const { createPurchase } = loadController({ connection });
-  const req = { body: { supplierId: 1, items: [{ productId: 2, quantity: 5, purchasePrice: 100 }], payment: { purchasePaymentType: 'cash', purchasePaymentAmount: 500 }, credit: { purchaseCreditAmount: 0, purchaseCreditDueDate: null }, requestId: 'pur-req-1' } };
+  const req = { body: { supplierId: 1, items: [{ productId: 2, quantity: 5, purchasePrice: 100 }], payment: { purchasePaymentType: 'cash', purchasePaymentAmount: 500 }, requestId: 'pur-req-1' } };
   const res = makeRes();
   await createPurchase(req, res);
   assert.equal(res.statusCode, 200);
