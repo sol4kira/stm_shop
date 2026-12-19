@@ -114,7 +114,6 @@ test('createSale refuses a credit sale for the walk-in customer before any query
         customerId: 0,
         items: [{ productId: 9, quantity: 1, salePrice: 100 }],
         payment: { salePaymentType: 'credit', salePaymentAmount: 0 },
-        credit: { saleCreditDueDate: '2026-01-15' },
         requestId: 'sale-walkin-credit',
       },
     },
@@ -196,7 +195,7 @@ test('createSale stores the derived credit amounts, not the client values', asyn
         ],
         // The client claims a bogus credit amount; the server must ignore it.
         payment: { salePaymentType: 'credit', salePaymentAmount: '0.10' },
-        credit: { saleCreditAmount: '999999', saleCreditDueDate: '2026-01-15' },
+        credit: { saleCreditAmount: '999999' },
         requestId: 'sale-credit-1',
       },
     },
@@ -206,7 +205,7 @@ test('createSale stores the derived credit amounts, not the client values', asyn
   assert.equal(res.statusCode, 201);
   const [creditInsert] = statements(connection, 'INSERT INTO sale_credit');
   assert.ok(creditInsert, 'a credit row is recorded when credit is greater than zero');
-  assert.deepEqual(creditInsert.params, ['0.30', '0.40', '2026-01-15', 55, 1]);
+  assert.deepEqual(creditInsert.params, ['0.30', '0.40', 55, 1]);
   assert.equal(res.body.saleTotalAmount, 0.4);
 });
 
@@ -226,7 +225,6 @@ test('createSale skips the credit row when the credit is fully paid', async () =
         customerId: 1,
         items: [{ productId: 9, quantity: 1, salePrice: 100 }],
         payment: { salePaymentType: 'credit', salePaymentAmount: 100 },
-        credit: { saleCreditDueDate: '2026-01-15' },
         requestId: 'sale-credit-zero',
       },
     },
@@ -235,6 +233,116 @@ test('createSale skips the credit row when the credit is fully paid', async () =
 
   assert.equal(res.statusCode, 201);
   assert.equal(statements(connection, 'INSERT INTO sale_credit').length, 0);
+});
+
+test('createSale accepts decimal meter quantities and stores them exactly', async () => {
+  const connection = makeConnection('sale', { units: { 9: 'mt' } });
+  const { createSale } = loadController('salesControllers', {
+    query: async () => {
+      throw new Error('pool.query should not be used in createSale');
+    },
+    getConnection: async () => connection,
+  });
+
+  const res = makeRes();
+  await createSale(
+    {
+      body: {
+        customerId: 1,
+        items: [{ productId: 9, quantity: '2.125', salePrice: '10.00' }],
+        payment: { salePaymentType: 'cash', salePaymentAmount: '21.25' },
+        requestId: 'sale-meter-1',
+      },
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 201);
+  const itemInsert = connection.calls.find((call) => call.sql.startsWith('INSERT INTO sale_item'));
+  assert.deepEqual(itemInsert.params, ['10.00', '2.125', 9, 55]);
+  const stockUpdate = connection.calls.find((call) => call.sql.includes('UPDATE product') && call.sql.includes('productQuantity'));
+  assert.deepEqual(stockUpdate.params, ['2.125', 9, '2.125']);
+  assert.equal(res.body.saleTotalAmount, 21.25);
+});
+
+test('createSale rounds a meter line total half-up to whole cents', async () => {
+  const connection = makeConnection('sale', { units: { 9: 'mt' } });
+  const { createSale } = loadController('salesControllers', {
+    query: async () => {
+      throw new Error('pool.query should not be used in createSale');
+    },
+    getConnection: async () => connection,
+  });
+
+  const res = makeRes();
+  await createSale(
+    {
+      body: {
+        customerId: 1,
+        items: [{ productId: 9, quantity: '0.5', salePrice: '0.01' }],
+        payment: { salePaymentType: 'cash', salePaymentAmount: '0.01' },
+        requestId: 'sale-meter-rounding',
+      },
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.saleTotalAmount, 0.01);
+});
+
+test('createSale rejects decimal quantities for piece and carton', async () => {
+  for (const unit of ['pec', 'ctn']) {
+    const connection = makeConnection('sale', { units: { 9: unit } });
+    const { createSale } = loadController('salesControllers', {
+      query: async () => {
+        throw new Error('pool.query should not be used in createSale');
+      },
+      getConnection: async () => connection,
+    });
+
+    const res = makeRes();
+    await createSale(
+      {
+        body: {
+          customerId: 1,
+          items: [{ productId: 9, quantity: '1.5', salePrice: 100 }],
+          payment: { salePaymentType: 'cash', salePaymentAmount: 100 },
+          requestId: `sale-fraction-${unit}`,
+        },
+      },
+      res
+    );
+    assert.equal(res.statusCode, 400, unit);
+    assert.ok(connection.calls.some((call) => call.sql === 'ROLLBACK'));
+    assert.ok(!connection.calls.some((call) => call.sql.startsWith('INSERT INTO sale_item')));
+  }
+});
+
+test('createSale rejects an unknown product before writing anything', async () => {
+  const connection = makeConnection('sale', { missingProducts: [9] });
+  const { createSale } = loadController('salesControllers', {
+    query: async () => {
+      throw new Error('pool.query should not be used in createSale');
+    },
+    getConnection: async () => connection,
+  });
+
+  const res = makeRes();
+  await createSale(
+    {
+      body: {
+        customerId: 1,
+        items: [{ productId: 9, quantity: 1, salePrice: 100 }],
+        payment: { salePaymentType: 'cash', salePaymentAmount: 100 },
+        requestId: 'sale-missing-product',
+      },
+    },
+    res
+  );
+  assert.equal(res.statusCode, 400);
+  assert.ok(connection.calls.some((call) => call.sql === 'ROLLBACK'));
+  assert.ok(!connection.calls.some((call) => call.sql.startsWith('INSERT INTO sale ')));
 });
 
 test('createSale never writes the product archive flag', async () => {

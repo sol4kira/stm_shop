@@ -46,7 +46,6 @@ test('createSale is idempotent for same requestId and does not double-write (AC-
       customerId: 1,
       items: [{ productId: 9, quantity: 5, salePrice: 100 }],
       payment: { salePaymentType: 'cash', salePaymentAmount: 500 },
-      credit: { saleCreditAmount: 0, saleCreditDueDate: null },
       requestId: 'sale-req-1',
     },
   };

@@ -41,6 +41,9 @@ test('createSale rolls back and returns 409 when stock guard rejects an item (F-
       if (sql.includes('FROM sale') && sql.includes('requestId') && sql.includes('FOR UPDATE')) {
         return [[]];
       }
+      if (/SELECT productId, productUnit FROM product WHERE productId = \? FOR UPDATE/i.test(sql)) {
+        return [[{ productId: 9, productUnit: 'pec' }]];
+      }
       if (sql.startsWith('INSERT INTO sale (saleTotalAmount,customerId,requestId)')) {
         return [{ insertId: 55 }];
       }
@@ -64,7 +67,6 @@ test('createSale rolls back and returns 409 when stock guard rejects an item (F-
       customerId: 1,
       items: [{ productId: 9, quantity: 5, salePrice: 100 }],
       payment: { salePaymentType: 'cash', salePaymentAmount: 500 },
-      credit: { saleCreditAmount: 0, saleCreditDueDate: null },
       requestId: 'sale-req-stock-1',
     },
   };
