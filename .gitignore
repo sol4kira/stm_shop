@@ -6,6 +6,9 @@ node_modules/
 .env.*
 !.env.example
 
+# Local TLS certificate material (copy/import locally, never commit)
+Backend/ca.pem
+
 # Build output
 dist/
 dist-ssr/

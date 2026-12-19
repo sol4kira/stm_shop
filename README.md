@@ -110,6 +110,8 @@ db_Password=your_mysql_password
 
 # For TLS databases such as TiDB Cloud Starter: full PEM contents (not a file path)
 # db_SSL_CA="-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----"
+# Copy/import the CA certificate locally when needed. Never commit certificate
+# files such as `Backend/ca.pem` (git-ignored).
 
 # Used by `npm run seed:shopkeeper`
 SHOPKEEPER_USERNAME=keeper
