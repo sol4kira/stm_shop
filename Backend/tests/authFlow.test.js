@@ -171,6 +171,22 @@ test('session lifecycle: cookie, csrf, protected write, and server-enforced lock
     });
     assert.equal(nonJson.status, 415);
 
+    const restoreWithoutBody = await request(server, {
+      method: 'POST',
+      path: '/api/test-write',
+      headers: { cookie, 'x-csrf-token': login.body.csrfToken },
+    });
+    assert.equal(restoreWithoutBody.status, 415);
+    assert.deepEqual(restoreWithoutBody.body, { message: 'Unsupported media type' });
+
+    const restoreWithEmptyJson = await request(server, {
+      method: 'POST',
+      path: '/api/test-write',
+      headers: { cookie, 'x-csrf-token': login.body.csrfToken },
+      body: {},
+    });
+    assert.equal(restoreWithEmptyJson.status, 200);
+
     const writeOk = await request(server, {
       method: 'POST',
       path: '/api/test-write',

@@ -8,6 +8,7 @@ import { useMutation } from "../hooks/useMutation";
 import { useDialog } from "../hooks/useDialog";
 import { formatMoney, formatQuantity } from "../utils/money";
 import { matchesSearch } from "../utils/search";
+import { buildRestoreRequest } from "../utils/restoreRequest";
 import toast from "react-hot-toast";
 
 const EMPTY_FORM = {
@@ -177,7 +178,7 @@ function Products() {
   const restoreProduct = async () => {
     const result = await archiveMutation.run(
       `${API_URL}/api/products/${editData.productId}/restore`,
-      { method: "POST", requestPrefix: "product-restore" }
+      buildRestoreRequest("product-restore")
     );
     if (!result.ok) return;
     setConfirmAction("");

@@ -7,6 +7,7 @@ import { requestJson } from "../api/request";
 import { useMutation } from "../hooks/useMutation";
 import { useDialog } from "../hooks/useDialog";
 import { matchesSearch } from "../utils/search";
+import { buildRestoreRequest } from "../utils/restoreRequest";
 import toast from "react-hot-toast";
 
 const EMPTY_FORM = { customerName: "", customerPhoneNumber: "" };
@@ -160,7 +161,7 @@ function Customers() {
   const restoreCustomer = async () => {
     const result = await archiveMutation.run(
       `${API_URL}/api/customer/${editData.customerId}/restore`,
-      { method: "POST", requestPrefix: "customer-restore" }
+      buildRestoreRequest("customer-restore")
     );
     if (!result.ok) return;
     setConfirmAction("");

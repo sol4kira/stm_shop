@@ -7,6 +7,7 @@ import { requestJson } from "../api/request";
 import { useMutation } from "../hooks/useMutation";
 import { useDialog } from "../hooks/useDialog";
 import { matchesSearch } from "../utils/search";
+import { buildRestoreRequest } from "../utils/restoreRequest";
 import toast from "react-hot-toast";
 
 const EMPTY_FORM = { supplierName: "", supplierPhoneNumber: "" };
@@ -156,7 +157,7 @@ function Suppliers() {
   const restoreSupplier = async () => {
     const result = await archiveMutation.run(
       `${API_URL}/api/supplier/${editData.supplierId}/restore`,
-      { method: "POST", requestPrefix: "supplier-restore" }
+      buildRestoreRequest("supplier-restore")
     );
     if (!result.ok) return;
     setConfirmAction("");
