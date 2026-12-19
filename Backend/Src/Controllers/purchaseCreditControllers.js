@@ -23,16 +23,20 @@ const  getPurchaseCredit = async(req,res)=>{
 
     try{
         const [rows] = await db.query(
-            `SELECT purchaseCreditId,
-                purchaseCreditAmount,
-                purchaseCreditOriginalAmount,
-                (purchaseCreditOriginalAmount - purchaseCreditAmount) AS purchaseCreditPaidAmount,
-                DATE_FORMAT(purchaseCreditDueDate, '%Y-%m-%d') AS purchaseCreditDueDate,
-                DATE_FORMAT(purchaseCreditDueDate, '%Y-%m-%d') AS purchaseDate,
-                purchaseId,
-                supplierId
-            FROM purchase_credit
-            ORDER BY purchaseCreditDueDate ASC`
+            `SELECT pc.purchaseCreditId,
+                pc.purchaseCreditAmount,
+                pc.purchaseCreditOriginalAmount,
+                (pc.purchaseCreditOriginalAmount - pc.purchaseCreditAmount) AS purchaseCreditPaidAmount,
+                DATE_FORMAT(p.purchaseDate, '%Y-%m-%d') AS purchaseDate,
+                DATE_FORMAT(MAX(pcp.purchaseCreditPaymentDate), '%Y-%m-%d') AS lastPaymentDate,
+                pc.purchaseId,
+                pc.supplierId
+            FROM purchase_credit pc
+            LEFT JOIN purchase p ON p.purchaseId = pc.purchaseId
+            LEFT JOIN purchase_credit_payment pcp ON pcp.purchaseCreditId = pc.purchaseCreditId
+            GROUP BY pc.purchaseCreditId, pc.purchaseCreditAmount, pc.purchaseCreditOriginalAmount,
+                p.purchaseDate, pc.purchaseId, pc.supplierId
+            ORDER BY pc.purchaseCreditId DESC`
         );
         res.status(200).json(rows);
     }catch(error){
@@ -46,15 +50,20 @@ const getPurchaseCreditById = async(req, res)=>{
 
     try{
         const [rows] = await db.query(
-            `SELECT purchaseCreditId,
-                purchaseCreditAmount,
-                purchaseCreditOriginalAmount,
-                (purchaseCreditOriginalAmount - purchaseCreditAmount) AS purchaseCreditPaidAmount,
-                DATE_FORMAT(purchaseCreditDueDate, '%Y-%m-%d') AS purchaseCreditDueDate,
-                DATE_FORMAT(purchaseCreditDueDate, '%Y-%m-%d') AS purchaseCreditDate,
-                purchaseId,
-                supplierId
-            FROM purchase_credit WHERE purchaseCreditId = ?`,[id]
+            `SELECT pc.purchaseCreditId,
+                pc.purchaseCreditAmount,
+                pc.purchaseCreditOriginalAmount,
+                (pc.purchaseCreditOriginalAmount - pc.purchaseCreditAmount) AS purchaseCreditPaidAmount,
+                DATE_FORMAT(p.purchaseDate, '%Y-%m-%d') AS purchaseDate,
+                DATE_FORMAT(MAX(pcp.purchaseCreditPaymentDate), '%Y-%m-%d') AS lastPaymentDate,
+                pc.purchaseId,
+                pc.supplierId
+            FROM purchase_credit pc
+            LEFT JOIN purchase p ON p.purchaseId = pc.purchaseId
+            LEFT JOIN purchase_credit_payment pcp ON pcp.purchaseCreditId = pc.purchaseCreditId
+            WHERE pc.purchaseCreditId = ?
+            GROUP BY pc.purchaseCreditId, pc.purchaseCreditAmount, pc.purchaseCreditOriginalAmount,
+                p.purchaseDate, pc.purchaseId, pc.supplierId`,[id]
         );
         if(rows.length === 0){
             return res.status(404).json({message:'Purchase credit not found'});
@@ -73,16 +82,21 @@ const getPurchaseCreditBySupplierId = async(req, res)=>{
     try{
         const [rows] = await db.query(
             `SELECT
-                purchaseCreditId,
-                purchaseCreditAmount,
-                purchaseCreditOriginalAmount,
-                (purchaseCreditOriginalAmount - purchaseCreditAmount) AS purchaseCreditPaidAmount,
-                DATE_FORMAT(purchaseCreditDueDate, '%Y-%m-%d') AS purchaseCreditDueDate,
-                DATE_FORMAT(purchaseCreditDueDate, '%Y-%m-%d') AS purchaseCreditDate,
-                purchaseId,
-                supplierId
-            FROM purchase_credit WHERE supplierId = ?
-            ORDER BY purchaseCreditDueDate ASC`,[supplierId]
+                pc.purchaseCreditId,
+                pc.purchaseCreditAmount,
+                pc.purchaseCreditOriginalAmount,
+                (pc.purchaseCreditOriginalAmount - pc.purchaseCreditAmount) AS purchaseCreditPaidAmount,
+                DATE_FORMAT(p.purchaseDate, '%Y-%m-%d') AS purchaseDate,
+                DATE_FORMAT(MAX(pcp.purchaseCreditPaymentDate), '%Y-%m-%d') AS lastPaymentDate,
+                pc.purchaseId,
+                pc.supplierId
+            FROM purchase_credit pc
+            LEFT JOIN purchase p ON p.purchaseId = pc.purchaseId
+            LEFT JOIN purchase_credit_payment pcp ON pcp.purchaseCreditId = pc.purchaseCreditId
+            WHERE pc.supplierId = ?
+            GROUP BY pc.purchaseCreditId, pc.purchaseCreditAmount, pc.purchaseCreditOriginalAmount,
+                p.purchaseDate, pc.purchaseId, pc.supplierId
+            ORDER BY pc.purchaseCreditId DESC`,[supplierId]
         );
         if(rows.length === 0){
             return res.status(404).json({message:'Purchase credit not found'});
@@ -103,7 +117,8 @@ const getPurchaseCreditPayments = async(req, res) => {
                 purchaseCreditPaymentAmount,
                 DATE_FORMAT(purchaseCreditPaymentDate, '%Y-%m-%d') AS paymentDate
             FROM purchase_credit_payment 
-            WHERE purchaseCreditId = ?`, [creditId]
+            WHERE purchaseCreditId = ?
+            ORDER BY purchaseCreditPaymentId ASC`, [creditId]
         );
         res.status(200).json(payments);
     } catch(error) {
@@ -229,11 +244,11 @@ const createPurchaseCreditPayment = async (req, res) => {
 const getDashboardSupplierCredit = async (req, res) => {
     try {
         const [credit] = await db.query(
-            `SELECT pc.purchaseCreditId, s.supplierName,pc.purchaseCreditAmount,pc.purchaseCreditDueDate,pc.purchaseId
+            `SELECT pc.purchaseCreditId, s.supplierName, pc.purchaseCreditAmount, pc.purchaseId
             FROM purchase_credit pc
             JOIN supplier s ON pc.supplierId = s.supplierId
             WHERE pc.purchaseCreditAmount > 0
-            ORDER BY pc.purchaseCreditDueDate ASC
+            ORDER BY pc.purchaseCreditId DESC
             LIMIT 5`
         );
         res.status(200).json(credit);

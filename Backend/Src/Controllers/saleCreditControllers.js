@@ -23,16 +23,20 @@ const  getSaleCredit = async(req,res)=>{
 
     try{
         const [rows] = await db.query(
-            `SELECT saleCreditId,
-                saleCreditAmount,
-                saleCreditOriginalAmount,
-                (saleCreditOriginalAmount - saleCreditAmount) AS saleCreditPaidAmount,
-                DATE_FORMAT(saleCreditDueDate, '%Y-%m-%d') AS saleCreditDueDate,
-                DATE_FORMAT(saleCreditDueDate, '%Y-%m-%d') AS saleDate,
-                saleId,
-                customerId
-            FROM sale_credit
-            ORDER BY saleCreditDueDate ASC`
+            `SELECT sc.saleCreditId,
+                sc.saleCreditAmount,
+                sc.saleCreditOriginalAmount,
+                (sc.saleCreditOriginalAmount - sc.saleCreditAmount) AS saleCreditPaidAmount,
+                DATE_FORMAT(s.saleDate, '%Y-%m-%d') AS saleDate,
+                DATE_FORMAT(MAX(scp.saleCreditPaymentDate), '%Y-%m-%d') AS lastPaymentDate,
+                sc.saleId,
+                sc.customerId
+            FROM sale_credit sc
+            LEFT JOIN sale s ON s.saleId = sc.saleId
+            LEFT JOIN sale_credit_payment scp ON scp.saleCreditId = sc.saleCreditId
+            GROUP BY sc.saleCreditId, sc.saleCreditAmount, sc.saleCreditOriginalAmount,
+                s.saleDate, sc.saleId, sc.customerId
+            ORDER BY sc.saleCreditId DESC`
         );
 
         res.status(200).json(rows);
@@ -47,15 +51,20 @@ const getSaleCreditById = async(req, res)=>{
 
     try{
         const [rows] = await db.query(
-            `SELECT saleCreditId,
-                saleCreditAmount,
-                saleCreditOriginalAmount,
-                (saleCreditOriginalAmount - saleCreditAmount) AS saleCreditPaidAmount,
-                DATE_FORMAT(saleCreditDueDate, '%Y-%m-%d') AS saleCreditDueDate,
-                DATE_FORMAT(saleCreditDueDate, '%Y-%m-%d') AS saleCreditDate,
-                saleId,
-                customerId
-            FROM sale_credit WHERE saleCreditId = ?`,[id]
+            `SELECT sc.saleCreditId,
+                sc.saleCreditAmount,
+                sc.saleCreditOriginalAmount,
+                (sc.saleCreditOriginalAmount - sc.saleCreditAmount) AS saleCreditPaidAmount,
+                DATE_FORMAT(s.saleDate, '%Y-%m-%d') AS saleDate,
+                DATE_FORMAT(MAX(scp.saleCreditPaymentDate), '%Y-%m-%d') AS lastPaymentDate,
+                sc.saleId,
+                sc.customerId
+            FROM sale_credit sc
+            LEFT JOIN sale s ON s.saleId = sc.saleId
+            LEFT JOIN sale_credit_payment scp ON scp.saleCreditId = sc.saleCreditId
+            WHERE sc.saleCreditId = ?
+            GROUP BY sc.saleCreditId, sc.saleCreditAmount, sc.saleCreditOriginalAmount,
+                s.saleDate, sc.saleId, sc.customerId`,[id]
         );
         if(rows.length === 0){
             return res.status(404).json({message:'Sale credit not found'});
@@ -74,16 +83,21 @@ const getSaleCreditByCustomerId = async(req, res)=>{
     try{
         const [rows] = await db.query(
             `SELECT
-                saleCreditId,
-                saleCreditAmount,
-                saleCreditOriginalAmount,
-                (saleCreditOriginalAmount - saleCreditAmount) AS saleCreditPaidAmount,
-                DATE_FORMAT(saleCreditDueDate, '%Y-%m-%d') AS saleCreditDueDate,
-                DATE_FORMAT(saleCreditDueDate, '%Y-%m-%d') AS saleCreditDate,
-                saleId,
-                customerId
-            FROM sale_credit WHERE customerId = ?
-            ORDER BY saleCreditDueDate ASC`,[customerId]
+                sc.saleCreditId,
+                sc.saleCreditAmount,
+                sc.saleCreditOriginalAmount,
+                (sc.saleCreditOriginalAmount - sc.saleCreditAmount) AS saleCreditPaidAmount,
+                DATE_FORMAT(s.saleDate, '%Y-%m-%d') AS saleDate,
+                DATE_FORMAT(MAX(scp.saleCreditPaymentDate), '%Y-%m-%d') AS lastPaymentDate,
+                sc.saleId,
+                sc.customerId
+            FROM sale_credit sc
+            LEFT JOIN sale s ON s.saleId = sc.saleId
+            LEFT JOIN sale_credit_payment scp ON scp.saleCreditId = sc.saleCreditId
+            WHERE sc.customerId = ?
+            GROUP BY sc.saleCreditId, sc.saleCreditAmount, sc.saleCreditOriginalAmount,
+                s.saleDate, sc.saleId, sc.customerId
+            ORDER BY sc.saleCreditId DESC`,[customerId]
         );
         if(rows.length === 0){
             return res.status(404).json({message:'Sale credit not found'});
@@ -104,7 +118,8 @@ const getSaleCreditPayments = async(req, res) => {
                 saleCreditPaymentAmount,
                 DATE_FORMAT(saleCreditPaymentDate, '%Y-%m-%d') AS paymentDate
             FROM sale_credit_payment 
-            WHERE saleCreditId = ?`, [creditId]
+            WHERE saleCreditId = ?
+            ORDER BY saleCreditPaymentId ASC`, [creditId]
         );
         res.status(200).json(payments);
     } catch(error) {
@@ -232,11 +247,11 @@ const createSaleCreditPayment = async (req, res) => {
 const getDashboardCustomerCredit = async (req, res) => {
     try {
         const [credit] = await db.query(
-            `SELECT sc.saleCreditId, c.customerName,sc.saleCreditAmount,sc.saleCreditDueDate,sc.saleId
+            `SELECT sc.saleCreditId, c.customerName, sc.saleCreditAmount, sc.saleId
             FROM sale_credit sc
             JOIN customer c ON sc.customerId = c.customerId
             WHERE sc.saleCreditAmount > 0
-            ORDER BY sc.saleCreditDueDate ASC
+            ORDER BY sc.saleCreditId DESC
             LIMIT 5`
         );
         res.status(200).json(credit);
@@ -269,12 +284,17 @@ const getCustomerCreditsReportDetails = async (req,res) =>{
                     sc.saleCreditAmount,
                     sc.saleCreditOriginalAmount,
                     (sc.saleCreditOriginalAmount - sc.saleCreditAmount) AS saleCreditPaidAmount,
-                    DATE_FORMAT(sc.saleCreditDueDate, '%Y-%m-%d') AS saleCreditDueDate,
+                    DATE_FORMAT(s.saleDate, '%Y-%m-%d') AS saleDate,
+                    DATE_FORMAT(MAX(scp.saleCreditPaymentDate), '%Y-%m-%d') AS lastPaymentDate,
                     sc.saleId
             FROM sale_credit sc
             JOIN customer c ON sc.customerId = c.customerId
+            LEFT JOIN sale s ON s.saleId = sc.saleId
+            LEFT JOIN sale_credit_payment scp ON scp.saleCreditId = sc.saleCreditId
             WHERE sc.saleCreditAmount > 0
-            ORDER BY sc.saleCreditDueDate ASC
+            GROUP BY c.customerName, sc.saleCreditAmount, sc.saleCreditOriginalAmount,
+                s.saleDate, sc.saleId, sc.saleCreditId
+            ORDER BY sc.saleCreditId DESC
             LIMIT ? OFFSET ?`,
             [limit, offset]
         );
