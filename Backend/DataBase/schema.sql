@@ -50,6 +50,10 @@ CREATE TABLE supplier (
 -- isActive tracks the archive state (soft delete). It is independent of stock:
 -- a product with quantity 0 is out of stock but still active. Only the
 -- Archive/Restore action changes isActive.
+--
+-- productUnit is the product's one fixed stock and selling unit:
+-- 'ctn' = carton, 'pec' = piece, 'mt' = meter. Quantities store up to three
+-- decimals for meters; the API enforces whole numbers for carton and piece.
 CREATE TABLE product (
     productId              int           NOT NULL AUTO_INCREMENT,
     productName            varchar(120)  NOT NULL,
@@ -57,7 +61,8 @@ CREATE TABLE product (
     productSellingPrice    decimal(10,2) NOT NULL,
     color                  varchar(20)   NOT NULL DEFAULT '',
     productType            varchar(100)  NOT NULL,
-    productQuantity        int           NOT NULL DEFAULT 0,
+    productUnit            enum('ctn','pec','mt') NOT NULL DEFAULT 'pec',
+    productQuantity        decimal(12,3) NOT NULL DEFAULT 0,
     productDescription     varchar(255)  NOT NULL DEFAULT '',
     isActive               tinyint(1)    NOT NULL DEFAULT 1,
     PRIMARY KEY (productId),
@@ -92,7 +97,7 @@ CREATE TABLE sale (
 CREATE TABLE sale_item (
     saleItemId int           NOT NULL AUTO_INCREMENT,
     salePrice  decimal(10,2) NOT NULL,
-    quantity   int           NOT NULL,
+    quantity   decimal(12,3) NOT NULL,
     ProductId  int           NOT NULL,
     saleId     int           NOT NULL,
     PRIMARY KEY (saleItemId),
@@ -125,11 +130,9 @@ CREATE TABLE sale_credit (
     saleCreditId             int           NOT NULL AUTO_INCREMENT,
     saleCreditAmount         decimal(10,2) NOT NULL,
     saleCreditOriginalAmount decimal(10,2) NOT NULL,
-    saleCreditDueDate        date          NOT NULL,
     saleId                   int           NOT NULL,
     customerId               int           NOT NULL,
     PRIMARY KEY (saleCreditId),
-    INDEX idx_sale_credit_due (saleCreditDueDate),
     INDEX idx_sale_credit_customer (customerId),
     INDEX idx_sale_credit_sale (saleId),
     CHECK (saleCreditAmount >= 0),
@@ -176,7 +179,7 @@ CREATE TABLE purchase (
 CREATE TABLE purchase_item (
     purchaseItemId int           NOT NULL AUTO_INCREMENT,
     purchasePrice  decimal(10,2) NOT NULL,
-    quantity       int           NOT NULL,
+    quantity       decimal(12,3) NOT NULL,
     ProductId      int           NOT NULL,
     purchaseId     int           NOT NULL,
     PRIMARY KEY (purchaseItemId),
@@ -207,11 +210,9 @@ CREATE TABLE purchase_credit (
     purchaseCreditId             int           NOT NULL AUTO_INCREMENT,
     purchaseCreditAmount         decimal(10,2) NOT NULL,
     purchaseCreditOriginalAmount decimal(10,2) NOT NULL,
-    purchaseCreditDueDate        date          NOT NULL,
     purchaseId                   int           NOT NULL,
     supplierId                   int           NOT NULL,
     PRIMARY KEY (purchaseCreditId),
-    INDEX idx_purchase_credit_due (purchaseCreditDueDate),
     INDEX idx_purchase_credit_supplier (supplierId),
     INDEX idx_purchase_credit_purchase (purchaseId),
     CHECK (purchaseCreditAmount >= 0),

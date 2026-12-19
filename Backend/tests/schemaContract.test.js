@@ -55,6 +55,25 @@ test('product carries the archive flag and a nullable-safe description', () => {
   assert.match(product, /productName\s+varchar\(120\)\s+not null/i, 'product names need room');
 });
 
+test('product stores one fixed unit and decimal quantities', () => {
+  const product = tableBlock('product');
+  assert.match(
+    product,
+    /productUnit\s+enum\(\s*'ctn'\s*,\s*'pec'\s*,\s*'mt'\s*\)\s+not null\s+default\s+'pec'/i,
+    'productUnit must allow carton, piece, or meter and default to piece'
+  );
+  assert.match(
+    product,
+    /productQuantity\s+decimal\(12,3\)\s+not null\s+default\s+0/i,
+    'productQuantity must support up to three meter decimals'
+  );
+});
+
+test('sale and purchase line quantities support up to three decimals', () => {
+  assert.match(tableBlock('sale_item'), /quantity\s+decimal\(12,3\)\s+not null/i);
+  assert.match(tableBlock('purchase_item'), /quantity\s+decimal\(12,3\)\s+not null/i);
+});
+
 test('customer and supplier carry the archive flag and wider names', () => {
   for (const table of ['customer', 'supplier']) {
     const block = tableBlock(table);
@@ -88,20 +107,11 @@ test('credit tables keep the original amount next to the remaining balance', () 
   assert.match(tableBlock('purchase_credit'), /purchaseCreditOriginalAmount\s+decimal\(10,2\)\s+not null/i);
 });
 
-test('credit due dates are required instead of silently defaulting to now', () => {
-  const dueDateChecks = [
-    ['sale_credit', 'saleCreditDueDate'],
-    ['purchase_credit', 'purchaseCreditDueDate'],
-  ];
-  for (const [table, column] of dueDateChecks) {
-    const line = tableBlock(table)
-      .split('\n')
-      .find((candidate) => new RegExp(`^\\s*${column}\\b`, 'i').test(candidate));
-    assert.ok(line, `${table}.${column} must be defined`);
-    assert.match(line, /not null/i, `${table}.${column} must be required`);
-    assert.doesNotMatch(line, /default/i, `${table}.${column} must not default to now`);
-    assert.match(line, /\bdate\b/i, `${table}.${column} is a calendar date`);
+test('credit due dates are removed from both credit tables', () => {
+  for (const table of ['sale_credit', 'purchase_credit']) {
+    assert.doesNotMatch(tableBlock(table), /DueDate/i, `${table} must not have a due-date column`);
   }
+  assert.doesNotMatch(schema, /saleCreditDueDate|purchaseCreditDueDate/i);
 });
 
 test('every foreign key declares an explicit ON DELETE action', () => {
@@ -132,11 +142,11 @@ test('money and quantity columns are guarded by CHECK constraints', () => {
   assert.match(tableBlock('purchase_payment'), /CHECK\s*\(\s*purchasePaymentAmount\s*>=\s*0\s*\)/i);
 });
 
-test('history lookups are indexed by date, customer, and supplier', () => {
+test('history lookups are indexed by date, customer, and supplier without due dates', () => {
   assert.match(tableBlock('sale'), /INDEX\s+\w+\s*\(\s*saleDate\s*\)/i);
   assert.match(tableBlock('purchase'), /INDEX\s+\w+\s*\(\s*purchaseDate\s*\)/i);
-  assert.match(tableBlock('sale_credit'), /INDEX\s+\w+\s*\(\s*saleCreditDueDate\s*\)/i);
-  assert.match(tableBlock('purchase_credit'), /INDEX\s+\w+\s*\(\s*purchaseCreditDueDate\s*\)/i);
+  assert.doesNotMatch(tableBlock('sale_credit'), /DueDate/i);
+  assert.doesNotMatch(tableBlock('purchase_credit'), /DueDate/i);
 });
 
 test('idempotency keys stay unique per sale, purchase, and credit payment', () => {
