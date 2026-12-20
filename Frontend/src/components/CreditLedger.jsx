@@ -12,7 +12,7 @@ import toast from "react-hot-toast";
 
 const SEARCH_FIELDS = [
   "partyName",
-  "original",
+  "initialAmount",
   "paid",
   "remaining",
   "dueDate",
@@ -23,15 +23,15 @@ function readAmounts(config, item) {
   const remaining = Number(item?.[config.creditAmountKey] ?? 0) || 0;
   const originalValue = item?.[config.originalKey];
   const paidValue = item?.[config.paidKey];
-  const original =
+  const initialAmount =
     originalValue === undefined || originalValue === null
       ? remaining
       : Number(originalValue) || 0;
   const paid =
     paidValue === undefined || paidValue === null
-      ? Math.max(original - remaining, 0)
+      ? Math.max(initialAmount - remaining, 0)
       : Number(paidValue) || 0;
-  return { original, paid, remaining };
+  return { initialAmount, paid, remaining };
 }
 
 function CreditLedger({ config }) {
@@ -183,16 +183,10 @@ function CreditLedger({ config }) {
     setCreditPayments([]);
   };
 
-  const paymentDialogRef = useDialog(
-    Boolean(selectedCredit),
-    closePaymentModal,
-    isPaying
-  );
-  const historyDialogRef = useDialog(
-    Boolean(creditHistory),
-    closeHistoryModal,
-    false
-  );
+  const { dialogRef: paymentDialogRef, overlayHandlers: paymentOverlayHandlers } =
+    useDialog(Boolean(selectedCredit), closePaymentModal, isPaying);
+  const { dialogRef: historyDialogRef, overlayHandlers: historyOverlayHandlers } =
+    useDialog(Boolean(creditHistory), closeHistoryModal, false);
 
   const remainingCents = selectedCredit
     ? toCents(selectedCredit[config.creditAmountKey] ?? 0) ?? 0
@@ -252,7 +246,7 @@ function CreditLedger({ config }) {
           recordId,
           searchFields: {
             partyName,
-            original: amounts.original,
+            initialAmount: amounts.initialAmount,
             paid: amounts.paid,
             remaining: amounts.remaining,
             dueDate,
@@ -344,7 +338,7 @@ function CreditLedger({ config }) {
         <thead className={styles.header}>
           <tr>
             <th className={styles.names}>{config.partyColumnLabel}</th>
-            <th className={styles.names}>Original</th>
+            <th className={styles.names}>Initial Amount</th>
             <th className={styles.names}>Paid</th>
             <th className={styles.names}>Remaining</th>
             <th className={styles.names}>Due date</th>
@@ -354,7 +348,7 @@ function CreditLedger({ config }) {
         </thead>
         <tbody className={styles.body}>
           {sortedCredit.map(
-            ({ item, partyName, original, paid, remaining, dueDate, recordId }) => {
+            ({ item, partyName, initialAmount, paid, remaining, dueDate, recordId }) => {
               const creditId = item[config.creditIdKey];
               const isLoadingHistory = historyLoadingId === creditId;
               return (
@@ -368,7 +362,7 @@ function CreditLedger({ config }) {
                       {partyName || config.unknownPartyLabel}
                     </button>
                   </td>
-                  <td className={styles.att}>{formatMoney(original)}</td>
+                  <td className={styles.att}>{formatMoney(initialAmount)}</td>
                   <td className={styles.att}>{formatMoney(paid)}</td>
                   <td className={styles.att}>{formatMoney(remaining)}</td>
                   <td className={styles.att}>
@@ -402,7 +396,7 @@ function CreditLedger({ config }) {
       )}
 
       {selectedCredit && selectedAmounts && (
-        <div className={styles.overlay}>
+        <div className={styles.overlay} {...paymentOverlayHandlers}>
           <div
             ref={paymentDialogRef}
             className={styles.model}
@@ -421,7 +415,7 @@ function CreditLedger({ config }) {
               <FaTimes />
             </button>
             <h3>Record payment</h3>
-            <p>Original amount: {formatMoney(selectedAmounts.original)}</p>
+            <p>Initial amount: {formatMoney(selectedAmounts.initialAmount)}</p>
             <p>Already paid: {formatMoney(selectedAmounts.paid)}</p>
             <p>Remaining amount: {formatMoney(selectedAmounts.remaining)}</p>
             <p>
@@ -465,7 +459,7 @@ function CreditLedger({ config }) {
       )}
 
       {creditHistory && (
-        <div className={styles.overlay}>
+        <div className={styles.overlay} {...historyOverlayHandlers}>
           <div
             ref={historyDialogRef}
             className={styles.model}
