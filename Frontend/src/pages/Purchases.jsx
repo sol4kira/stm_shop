@@ -402,7 +402,6 @@ function Purchase(){
                         </div>
                         {showNewSupplier && (
                             <div className={purchaseStyle.inlineCard}>
-                                <button type="button" className={purchaseStyle.inlineClose} onClick={() => setShowNewSupplier(false)} aria-label="Close new supplier form" title="Close"><FaTimes size={14} aria-hidden="true"/></button>
                                 <p className={purchaseStyle.inlineTitle}>New supplier</p>
                                 <input placeholder="Supplier name" aria-label="New supplier name" value={newSupplier.supplierName} onChange={(e) => setNewSupplier({ ...newSupplier, supplierName: e.target.value })} />
                                 <input placeholder="Phone number" aria-label="New supplier phone number" value={newSupplier.supplierPhoneNumber} onChange={(e) => setNewSupplier({ ...newSupplier, supplierPhoneNumber: e.target.value })} />
@@ -440,7 +439,6 @@ function Purchase(){
 
                         {showNewProduct && (
                             <div className={purchaseStyle.inlineCard}>
-                                <button type="button" className={purchaseStyle.inlineClose} onClick={() => setShowNewProduct(false)} aria-label="Close new product form" title="Close"><FaTimes size={14} aria-hidden="true"/></button>
                                 <p className={purchaseStyle.inlineTitle}>New product</p>
                                 <input placeholder="Product name" aria-label="New product name" value={newProduct.productName} onChange={(e) => setNewProduct({...newProduct, productName: e.target.value})} />
                                 <input placeholder="Product type" aria-label="New product type" value={newProduct.productType} onChange={(e) => setNewProduct({...newProduct, productType: e.target.value})} />

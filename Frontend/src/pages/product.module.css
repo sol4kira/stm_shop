@@ -656,15 +656,17 @@
     min-height: 44px;
     padding: 10px 18px;
     border-radius: 10px;
-    border: 1px solid #d8ccb3;
-    background: #fff;
+    border: 1px solid #ea9c14;
+    background: #ea9c14;
     color: #1a1a1a;
-    font-weight: 600;
+    font-weight: 700;
     cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .saveNewBtn:hover:not(:disabled) {
-    background: #f6f1e8;
+    background: #d98c0c;
+    border-color: #d98c0c;
 }
 
 .saveNewBtn:disabled {
