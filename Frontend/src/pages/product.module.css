@@ -376,6 +376,13 @@
     color: #444;
 }
 
+.fieldHint {
+    margin: -4px 0 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #6b5a3e;
+}
+
 .model input,
 .model select {
     min-height: 44px;

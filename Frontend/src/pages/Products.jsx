@@ -6,9 +6,19 @@ import { API_URL } from "../../client";
 import { requestJson } from "../api/request";
 import { useMutation } from "../hooks/useMutation";
 import { useDialog } from "../hooks/useDialog";
-import { formatMoney, formatQuantity } from "../utils/money";
+import { formatMoney } from "../utils/money";
 import { matchesSearch } from "../utils/search";
 import { buildRestoreRequest } from "../utils/restoreRequest";
+import {
+  DEFAULT_UNIT,
+  UNIT_OPTIONS,
+  describeQuantityWithUnit,
+  formatQuantityWithUnit,
+  isValidQuantityForUnit,
+  quantityStep,
+  quantityValidationMessage,
+  unitName,
+} from "../utils/units";
 import toast from "react-hot-toast";
 
 const EMPTY_FORM = {
@@ -16,6 +26,7 @@ const EMPTY_FORM = {
   productType: "",
   productPurchasingPrice: "",
   productSellingPrice: "",
+  productUnit: DEFAULT_UNIT,
   productQuantity: "",
   productDescription: "",
   color: "",
@@ -91,6 +102,8 @@ function Products() {
           item.productPurchasingPrice,
           item.productSellingPrice,
           item.productQuantity,
+          item.productUnit,
+          unitName(item.productUnit),
           item.productId,
         ])
       )
@@ -115,8 +128,9 @@ function Products() {
     formMutation.reset();
     archiveMutation.reset();
     setConfirmAction("");
+    const unit = item.productUnit || DEFAULT_UNIT;
     setSelectedProduct(item);
-    setEditData(item);
+    setEditData({ ...item, productUnit: unit });
   };
 
   const closeEdit = () => {
@@ -138,6 +152,10 @@ function Products() {
   );
 
   const saveNew = async () => {
+    if (!isValidQuantityForUnit(newProduct.productQuantity, newProduct.productUnit)) {
+      formMutation.setError(quantityValidationMessage(newProduct.productUnit));
+      return;
+    }
     const result = await formMutation.run(`${API_URL}/api/products`, {
       method: "POST",
       body: newProduct,
@@ -151,6 +169,10 @@ function Products() {
   };
 
   const saveEdit = async () => {
+    if (!isValidQuantityForUnit(editData.productQuantity, editData.productUnit)) {
+      formMutation.setError(quantityValidationMessage(editData.productUnit));
+      return;
+    }
     const result = await formMutation.run(
       `${API_URL}/api/products/${editData.productId}`,
       {
@@ -285,9 +307,10 @@ function Products() {
               <th className={styles.names}>Name</th>
               <th className={styles.names}>Purchasing Price</th>
               <th className={styles.names}>Selling Price</th>
+              <th className={styles.names}>Quantity</th>
+              <th className={styles.names}>Unit</th>
               <th className={styles.names}>Color</th>
               <th className={styles.names}>Product Type</th>
-              <th className={styles.names}>Quantity</th>
               <th className={styles.names}>Description</th>
             </tr>
           </thead>
@@ -306,9 +329,22 @@ function Products() {
                 </td>
                 <td className={styles.att}>{formatMoney(item.productPurchasingPrice)}</td>
                 <td className={styles.att}>{formatMoney(item.productSellingPrice)}</td>
+                <td
+                  className={styles.att}
+                  title={describeQuantityWithUnit(item.productQuantity, item.productUnit)}
+                  aria-label={describeQuantityWithUnit(item.productQuantity, item.productUnit)}
+                >
+                  {formatQuantityWithUnit(item.productQuantity, item.productUnit)}
+                </td>
+                <td
+                  className={styles.att}
+                  title={unitName(item.productUnit) || undefined}
+                  aria-label={unitName(item.productUnit) || undefined}
+                >
+                  {item.productUnit || "—"}
+                </td>
                 <td className={styles.att}>{item.color}</td>
                 <td className={styles.att}>{item.productType}</td>
-                <td className={styles.att}>{formatQuantity(item.productQuantity)}</td>
                 <td className={styles.att}>{item.productDescription}</td>
               </tr>
             ))}
@@ -394,17 +430,37 @@ function Products() {
               }
             />
 
+            <label htmlFor="new-product-unit">Unit</label>
+            <select
+              id="new-product-unit"
+              value={newProduct.productUnit}
+              aria-describedby="new-product-quantity-hint"
+              onChange={(event) =>
+                setNewProduct({ ...newProduct, productUnit: event.target.value })
+              }
+            >
+              {UNIT_OPTIONS.map((option) => (
+                <option key={option.code} value={option.code}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+
             <label htmlFor="new-product-quantity">Quantity</label>
             <input
               id="new-product-quantity"
               type="number"
               min="0"
-              step="1"
+              step={quantityStep(newProduct.productUnit)}
               value={newProduct.productQuantity}
+              aria-describedby="new-product-quantity-hint"
               onChange={(event) =>
                 setNewProduct({ ...newProduct, productQuantity: event.target.value })
               }
             />
+            <p id="new-product-quantity-hint" className={styles.fieldHint}>
+              {quantityValidationMessage(newProduct.productUnit)}
+            </p>
 
             <label htmlFor="new-product-color">Color</label>
             <input
@@ -520,18 +576,41 @@ function Products() {
               }
             />
 
+            <label htmlFor="edit-product-unit">Unit</label>
+            <select
+              id="edit-product-unit"
+              value={editData.productUnit || DEFAULT_UNIT}
+              disabled={isArchived(editData) || busy || editData.unitLocked}
+              aria-describedby="edit-product-quantity-hint"
+              onChange={(event) =>
+                setEditData({ ...editData, productUnit: event.target.value })
+              }
+            >
+              {UNIT_OPTIONS.map((option) => (
+                <option key={option.code} value={option.code}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+
             <label htmlFor="edit-product-quantity">Quantity</label>
             <input
               id="edit-product-quantity"
               type="number"
               min="0"
-              step="1"
+              step={quantityStep(editData.productUnit || DEFAULT_UNIT)}
               value={editData.productQuantity ?? ""}
               disabled={isArchived(editData) || busy}
+              aria-describedby="edit-product-quantity-hint"
               onChange={(event) =>
                 setEditData({ ...editData, productQuantity: event.target.value })
               }
             />
+            <p id="edit-product-quantity-hint" className={styles.fieldHint}>
+              {editData.unitLocked
+                ? `Unit is locked because this product already has purchase or sale history. Quantity stays in ${unitName(editData.productUnit)}.`
+                : quantityValidationMessage(editData.productUnit || DEFAULT_UNIT)}
+            </p>
 
             <label htmlFor="edit-product-color">Color</label>
             <input
