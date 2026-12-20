@@ -1,4 +1,4 @@
-import { formatQuantity } from "./money.js";
+import { formatQuantity, MAX_AMOUNT_CENTS } from "./money.js";
 
 // Mirrors Backend/Src/Utils/units.js: each product has one fixed unit.
 // Carton and piece are countable (whole numbers); meter accepts up to three
@@ -49,34 +49,65 @@ export function quantityValidationMessage(unit) {
 }
 
 export function isValidQuantityForUnit(value, unit) {
-  if (!isUnit(unit)) return false;
+  return quantityToMilli(value, unit) !== null;
+}
+
+// Converts a form value to integer thousandths for its unit, mirroring the
+// backend parser. Returns null for anything the API would reject.
+export function quantityToMilli(value, unit) {
+  if (!isUnit(unit)) return null;
 
   let milli;
   if (typeof value === "string") {
     const trimmed = value.trim();
     if (unit === "mt") {
-      if (!METER_QUANTITY_STRING.test(trimmed)) return false;
+      if (!METER_QUANTITY_STRING.test(trimmed)) return null;
       const [whole, fraction = ""] = trimmed.split(".");
       milli = Number(whole) * 1000 + Number(fraction.padEnd(3, "0"));
     } else {
-      if (!WHOLE_QUANTITY_STRING.test(trimmed)) return false;
+      if (!WHOLE_QUANTITY_STRING.test(trimmed)) return null;
       milli = Number(trimmed) * 1000;
     }
   } else if (typeof value === "number") {
-    if (!Number.isFinite(value) || value < 0) return false;
+    if (!Number.isFinite(value) || value < 0) return null;
     if (unit === "mt") {
       const exact = value * 1000;
       milli = Math.round(exact);
-      if (Math.abs(exact - milli) > 1e-6) return false;
+      if (Math.abs(exact - milli) > 1e-6) return null;
     } else {
-      if (!Number.isInteger(value)) return false;
+      if (!Number.isInteger(value)) return null;
       milli = value * 1000;
     }
   } else {
-    return false;
+    return null;
   }
 
-  return Number.isSafeInteger(milli) && milli >= 0 && milli <= MAX_QUANTITY_MILLI;
+  return Number.isSafeInteger(milli) && milli >= 0 && milli <= MAX_QUANTITY_MILLI
+    ? milli
+    : null;
+}
+
+// Same half-up, per-line rounding as the backend so the displayed total and
+// the saved total agree to the cent.
+export function lineTotalCents(priceCents, quantityMilli) {
+  if (
+    !Number.isSafeInteger(priceCents) ||
+    priceCents < 0 ||
+    priceCents > MAX_AMOUNT_CENTS
+  ) {
+    return null;
+  }
+  if (
+    !Number.isSafeInteger(quantityMilli) ||
+    quantityMilli <= 0 ||
+    quantityMilli > MAX_QUANTITY_MILLI
+  ) {
+    return null;
+  }
+
+  const total = (BigInt(priceCents) * BigInt(quantityMilli) + 500n) / 1000n;
+  if (total > BigInt(MAX_AMOUNT_CENTS)) return null;
+  return Number(total);
 }
 
 export function formatQuantityWithUnit(value, unit) {

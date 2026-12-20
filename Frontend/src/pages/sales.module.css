@@ -206,6 +206,46 @@
 .productRow input { width: 104px; }
 .productRow > p { flex-basis: 100%; margin: 0; }
 
+.selectRow {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+.selectRow select { flex: 1 1 auto; min-width: 0; }
+
+/* Compact, centered inline create cards inside the purchase modal. */
+.inlineCard {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(100%, 360px);
+    margin: 0 auto;
+    padding: 34px 12px 12px;
+    border: 1px solid #eadfca;
+    border-radius: 12px;
+    background: #fffaf0;
+}
+.inlineClose {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: #333;
+    cursor: pointer;
+}
+.inlineClose:hover:not(:disabled) { background: #f3ead8; }
+.inlineClose:disabled { opacity: 0.6; cursor: default; }
+.inlineTitle { margin: 0; font-size: 13px; font-weight: 700; color: #333; }
+.unitTag { font-style: normal; font-weight: 500; color: #6b5a3e; }
+
 .creditSection {
     margin-top: 8px;
     padding-top: 8px;

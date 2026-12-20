@@ -33,6 +33,8 @@ export function formatQuantity(value) {
 // helper: a value with more than two decimals is rejected rather than rounded.
 const MONEY_STRING = /^\d+(\.\d{1,2})?$/;
 
+export const MAX_AMOUNT_CENTS = 9_999_999_999;
+
 export function toCents(value) {
   if (value === null || value === undefined) return null;
 

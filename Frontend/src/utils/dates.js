@@ -58,3 +58,11 @@ export function formatDisplayDate(value) {
   if (!date) return EMPTY_DATE;
   return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
 }
+
+// YYYY-MM-DD for date inputs, built from local calendar parts so "today"
+// never shifts to the previous/next day through a UTC conversion.
+export function todayIsoDate(now = new Date()) {
+  const date = now instanceof Date ? now : new Date(now);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}

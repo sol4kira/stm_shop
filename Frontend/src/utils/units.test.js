@@ -9,7 +9,9 @@ import {
   formatQuantityWithUnit,
   isUnit,
   isValidQuantityForUnit,
+  lineTotalCents,
   quantityStep,
+  quantityToMilli,
   quantityValidationMessage,
   unitName,
 } from "./units.js";
@@ -67,4 +69,22 @@ test("quantity display pairs the abbreviation with a full-name description", () 
   assert.equal(formatQuantityWithUnit(5, undefined), "5");
   assert.equal(describeQuantityWithUnit("200", "pec"), "200 piece");
   assert.equal(describeQuantityWithUnit("2.5", "mt"), "2.5 meter");
+});
+
+test("quantityToMilli converts valid quantities and rejects the rest", () => {
+  assert.equal(quantityToMilli("200", "pec"), 200000);
+  assert.equal(quantityToMilli("2.5", "mt"), 2500);
+  assert.equal(quantityToMilli("2.125", "mt"), 2125);
+  assert.equal(quantityToMilli(2, "ctn"), 2000);
+  assert.equal(quantityToMilli("2.5", "pec"), null);
+  assert.equal(quantityToMilli("", "pec"), null);
+  assert.equal(quantityToMilli("10", "kg"), null);
+});
+
+test("lineTotalCents rounds each unit-aware line once, half up", () => {
+  assert.equal(lineTotalCents(1001, 2500), 2503);
+  assert.equal(lineTotalCents(1010, 3000), 3030);
+  assert.equal(lineTotalCents(100, 333), 33);
+  assert.equal(lineTotalCents(100, 0), null);
+  assert.equal(lineTotalCents(null, 1000), null);
 });
