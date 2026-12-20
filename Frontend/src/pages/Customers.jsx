@@ -114,7 +114,11 @@ function Customers() {
     setShowAddModel(false);
     setNewCustomer(EMPTY_FORM);
   };
-  const addDialogRef = useDialog(showAddModel, closeAddModal, formMutation.pending);
+  const { dialogRef: addDialogRef, overlayHandlers: addOverlayHandlers } = useDialog(
+    showAddModel,
+    closeAddModal,
+    formMutation.pending
+  );
 
   const saveNew = async () => {
     const result = await formMutation.run(`${API_URL}/api/customer`, {
@@ -172,7 +176,11 @@ function Customers() {
   };
 
   const busy = formMutation.pending || archiveMutation.pending;
-  const editDialogRef = useDialog(Boolean(selectedCustomer && editData), closeEdit, busy);
+  const { dialogRef: editDialogRef, overlayHandlers: editOverlayHandlers } = useDialog(
+    Boolean(selectedCustomer && editData),
+    closeEdit,
+    busy
+  );
 
   return (
     <div>
@@ -293,7 +301,7 @@ function Customers() {
       )}
 
       {showAddModel && (
-        <div className={styles.overlay}>
+        <div className={styles.overlay} {...addOverlayHandlers}>
           <div
             ref={addDialogRef}
             className={styles.model}
@@ -353,7 +361,7 @@ function Customers() {
       )}
 
       {selectedCustomer && editData && (
-        <div className={styles.overlay}>
+        <div className={styles.overlay} {...editOverlayHandlers}>
           <div
             ref={editDialogRef}
             className={styles.model}

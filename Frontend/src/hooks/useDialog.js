@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { shouldDismissOnBackdrop } from "../utils/dialog";
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -10,8 +11,9 @@ const FOCUSABLE_SELECTOR = [
 ].join(", ");
 
 // Shared modal behavior: move focus into the dialog on open, keep Tab inside,
-// close on Escape unless a mutation is pending, and restore focus on close.
-// Attach the returned ref to the element that carries role="dialog".
+// close on Escape or a backdrop press unless a mutation is pending, and restore
+// focus on close. Attach dialogRef to the element carrying role="dialog" and
+// spread overlayHandlers onto its backdrop wrapper.
 export function useDialog(active, onClose, pending = false) {
   const dialogRef = useRef(null);
   const onCloseRef = useRef(onClose);
@@ -86,5 +88,13 @@ export function useDialog(active, onClose, pending = false) {
     };
   }, [active]);
 
-  return dialogRef;
+  const overlayHandlers = {
+    onMouseDown: (event) => {
+      if (shouldDismissOnBackdrop(event, pendingRef.current)) {
+        onCloseRef.current?.();
+      }
+    },
+  };
+
+  return { dialogRef, overlayHandlers };
 }

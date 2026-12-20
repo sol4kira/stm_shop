@@ -116,7 +116,11 @@ function Purchase(){
         setShowAddModel(false);
         purchaseMutation.reset();
     };
-    const purchaseDialogRef = useDialog(showAddModel, closeModal, isSubmitting || isSavingProduct);
+    const { dialogRef: purchaseDialogRef, overlayHandlers: purchaseOverlayHandlers } = useDialog(
+        showAddModel,
+        closeModal,
+        isSubmitting || isSavingProduct
+    );
     const resetForm = () => {
         setItems([{ productId: "", quantity: "", purchasePrice: "" }]);
         setSupplierId("");
@@ -182,7 +186,11 @@ function Purchase(){
         detailAbortRef.current?.abort();
         setSelectedPurchase(null);
     };
-    const detailsDialogRef = useDialog(Boolean(selectedPurchase), closeDetails, false);
+    const { dialogRef: detailsDialogRef, overlayHandlers: detailsOverlayHandlers } = useDialog(
+        Boolean(selectedPurchase),
+        closeDetails,
+        false
+    );
 
     const openDetails = async (purchaseId) => {
         detailAbortRef.current?.abort();
@@ -286,7 +294,7 @@ function Purchase(){
 
             {readError && <p className={styles.errorBanner} role="alert">{readError}</p>}
 
-            {showAddModel && <div className={styles.overlay}>
+            {showAddModel && <div className={styles.overlay} {...purchaseOverlayHandlers}>
                 <div ref={purchaseDialogRef} className={styles.model} role="dialog" aria-modal="true" aria-label="Add purchase" aria-busy={isSubmitting || isSavingProduct}>
                     <div className={styles.modelHeder}>
                         <h4>Add purchase</h4>
@@ -395,7 +403,7 @@ function Purchase(){
             {!loaded && !loading && <p className={styles.emptyState}>Click Refresh to load purchases.</p>}
 
             {selectedPurchase && (
-                <div className={styles.overlay}>
+                <div className={styles.overlay} {...detailsOverlayHandlers}>
                     <div ref={detailsDialogRef} className={styles.model} role="dialog" aria-modal="true" aria-label="Purchase details">
                         <button onClick={closeDetails} className={styles.closeBtn} type="button" aria-label="Close"><FaTimes/></button>
                         <h3>Purchase details</h3>

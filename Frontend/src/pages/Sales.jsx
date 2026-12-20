@@ -165,7 +165,11 @@ function Sales(){
         showModal(false);
         resetSaleMutation();
     };
-    const saleDialogRef = useDialog(modal, closeModal, isSubmitting);
+    const { dialogRef: saleDialogRef, overlayHandlers: saleOverlayHandlers } = useDialog(
+        modal,
+        closeModal,
+        isSubmitting
+    );
 
     // Totals are summed in cents so 0.10 + 0.20 is exactly 0.30.
     const totalCents = productInput.reduce((sum, item) => {
@@ -236,7 +240,11 @@ function Sales(){
         detailAbortRef.current?.abort();
         setSelectedSales(null);
     };
-    const detailsDialogRef = useDialog(Boolean(selectedSales), closeDetails, false);
+    const { dialogRef: detailsDialogRef, overlayHandlers: detailsOverlayHandlers } = useDialog(
+        Boolean(selectedSales),
+        closeDetails,
+        false
+    );
 
     const openDetails = async (saleId) => {
         detailAbortRef.current?.abort();
@@ -302,7 +310,7 @@ function Sales(){
 
             {readError && <p className={styles.errorBanner} role="alert">{readError}</p>}
 
-            {modal && <div className={styles.overlay}>
+            {modal && <div className={styles.overlay} {...saleOverlayHandlers}>
                 <div ref={saleDialogRef} className={styles.model} role="dialog" aria-modal="true" aria-label="Add sale" aria-busy={isSubmitting}>
                     <div className={styles.modelHeder}>
                         <h4>Add sale</h4>
@@ -406,7 +414,7 @@ function Sales(){
             {!loaded && !loading && <p className={styles.emptyState}>Click Refresh to load sales.</p>}
 
             {selectedSales && (
-            <div className={styles.overlay}>
+            <div className={styles.overlay} {...detailsOverlayHandlers}>
                 <div ref={detailsDialogRef} className={styles.model} role="dialog" aria-modal="true" aria-label="Sale details">
                     <button onClick={closeDetails} className={styles.closeBtn} type="button" aria-label="Close"><FaTimes/></button>
                     <h3>Sale details</h3>

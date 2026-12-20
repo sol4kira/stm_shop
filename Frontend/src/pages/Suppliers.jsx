@@ -110,7 +110,11 @@ function Suppliers() {
     setShowAddModel(false);
     setNewSupplier(EMPTY_FORM);
   };
-  const addDialogRef = useDialog(showAddModel, closeAddModal, formMutation.pending);
+  const { dialogRef: addDialogRef, overlayHandlers: addOverlayHandlers } = useDialog(
+    showAddModel,
+    closeAddModal,
+    formMutation.pending
+  );
 
   const saveNew = async () => {
     const result = await formMutation.run(`${API_URL}/api/supplier`, {
@@ -168,7 +172,11 @@ function Suppliers() {
   };
 
   const busy = formMutation.pending || archiveMutation.pending;
-  const editDialogRef = useDialog(Boolean(selectedSupplier && editData), closeEdit, busy);
+  const { dialogRef: editDialogRef, overlayHandlers: editOverlayHandlers } = useDialog(
+    Boolean(selectedSupplier && editData),
+    closeEdit,
+    busy
+  );
 
   return (
     <div>
@@ -286,7 +294,7 @@ function Suppliers() {
       )}
 
       {showAddModel && (
-        <div className={styles.overlay}>
+        <div className={styles.overlay} {...addOverlayHandlers}>
           <div
             ref={addDialogRef}
             className={styles.model}
@@ -346,7 +354,7 @@ function Suppliers() {
       )}
 
       {selectedSupplier && editData && (
-        <div className={styles.overlay}>
+        <div className={styles.overlay} {...editOverlayHandlers}>
           <div
             ref={editDialogRef}
             className={styles.model}

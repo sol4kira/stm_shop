@@ -533,7 +533,11 @@ function Report() {
     void fetchModalDetails(url, nextPage);
   };
 
-  const modalRef = useDialog(Boolean(activeModal), closeModal, false);
+  const { dialogRef: modalRef, overlayHandlers: modalOverlayHandlers } = useDialog(
+    Boolean(activeModal),
+    closeModal,
+    false
+  );
 
   const cardDetailsUrl = (kind) => {
     if (kind === "sales") {
@@ -798,8 +802,8 @@ function Report() {
       {activeModal && (
         <div
           className={report.overlay}
-          onClick={closeModal}
           role="presentation"
+          {...modalOverlayHandlers}
         >
           <div
             ref={modalRef}
@@ -808,7 +812,6 @@ function Report() {
             aria-modal="true"
             aria-label={`${formatFilterLabel(activeFilter)} report details`}
             aria-busy={modalLoading}
-            onClick={(event) => event.stopPropagation()}
           >
             <button
               type="button"
