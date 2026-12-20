@@ -16,9 +16,9 @@ import {
 import styles from "./dashboard.module.css";
 import { API_URL, apiFetch } from "../../client";
 import { formatEthiopianDate } from "../utils/ethiopianYears";
+import { formatDisplayDate } from "../utils/dates";
 import { formatMoney, formatQuantity } from "../utils/money";
 import {
-  formatDueDate,
   formatDueLabel,
   getDaysUntilDue,
   getDueSeverity,
@@ -63,10 +63,6 @@ async function fetchJson(url, parentSignal) {
 function formatClockTime(date) {
   if (!date) return "";
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
-
-function formatGregorianToday(date) {
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
 function sortByQuantity(list) {
@@ -228,7 +224,6 @@ function Dashboard() {
   const hasLoaded = Object.values(data).some((value) => value !== null);
   const failedSections = SECTIONS.filter((section) => errors[section.key]).map((section) => section.label);
   const ethiopianDate = formatEthiopianDate(today);
-  const gregorianDate = formatGregorianToday(today);
 
   const lowStock = useMemo(() => sortByQuantity(data.lowStock || []), [data.lowStock]);
   const outOfStockCount = useMemo(
@@ -265,8 +260,6 @@ function Dashboard() {
           <p className={styles.metaRow}>
             <CalendarDays size={14} strokeWidth={1.8} aria-hidden="true" className={styles.metaIcon} />
             <span className={styles.ethiopianDate}>Ethiopian date: {ethiopianDate}</span>
-            <span className={styles.metaDot} aria-hidden="true">•</span>
-            <span className={styles.updatedAt}>{gregorianDate}</span>
             <span className={styles.metaDot} aria-hidden="true">•</span>
             <span className={styles.updatedAt} aria-live="polite">
               {loading
@@ -443,7 +436,7 @@ function Dashboard() {
                         </td>
                         <td className={styles.num}>{formatMoney(item.saleCreditAmount)}</td>
                         <td>
-                          <span className={styles.dueDate}>{formatDueDate(item.saleCreditDueDate)}</span>
+                          <span className={styles.dueDate}>{formatDisplayDate(item.saleCreditDueDate)}</span>
                           <span className={`${styles.dueRelative} ${styles[getDueSeverity(days)]}`}>
                             {formatDueLabel(days)}
                           </span>
@@ -489,7 +482,7 @@ function Dashboard() {
                         </td>
                         <td className={styles.num}>{formatMoney(item.purchaseCreditAmount)}</td>
                         <td>
-                          <span className={styles.dueDate}>{formatDueDate(item.purchaseCreditDueDate)}</span>
+                          <span className={styles.dueDate}>{formatDisplayDate(item.purchaseCreditDueDate)}</span>
                           <span className={`${styles.dueRelative} ${styles[getDueSeverity(days)]}`}>
                             {formatDueLabel(days)}
                           </span>

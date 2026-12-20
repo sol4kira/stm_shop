@@ -1,6 +1,5 @@
 ﻿import Kenat from "kenat";
 
-const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const GREGORIAN_MONTHS = [
   "Jan",
   "Feb",
@@ -43,11 +42,9 @@ export function getEthiopianToday(date = new Date()) {
 }
 
 export function formatEthiopianDate(date = new Date()) {
-  const kenat = new Kenat(date);
-  const { year, day } = kenat.getEthiopian();
-  const weekday = WEEKDAY_LABELS[kenat.weekday()];
+  const { year, month, day } = new Kenat(date).getEthiopian();
 
-  return `${weekday}-${day}-${year}`;
+  return `${pad(day)}/${pad(month)}/${year}`;
 }
 
 /**

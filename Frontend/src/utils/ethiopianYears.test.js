@@ -41,6 +41,7 @@ test("getEthiopianYearOptions starts at the year of the earliest transaction", (
   assert.equal(options[1].endDateInclusive, "2026-09-10");
 });
 
-test("formatEthiopianDate renders a capitalized weekday, Ethiopian day, and Ethiopian year", () => {
-  assert.equal(formatEthiopianDate(new Date(2026, 6, 6)), "Mon-29-2018");
+test("formatEthiopianDate renders an Ethiopian day/month/year date", () => {
+  assert.equal(formatEthiopianDate(new Date(2026, 6, 6)), "29/10/2018");
+  assert.equal(formatEthiopianDate(new Date(2025, 8, 11)), "01/01/2018");
 });
