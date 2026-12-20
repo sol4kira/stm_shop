@@ -172,7 +172,8 @@
 /* Add / remove item buttons: thumb-sized, neutral ghost. */
 .addBtn, .removeBtn {
     min-height: 44px;
-    padding: 8px 14px;
+    min-width: 44px;
+    padding: 8px 10px;
     border-radius: 10px;
     border: 1px solid #d8ccb3;
     background: transparent;
@@ -185,7 +186,6 @@
     justify-content: center;
 }
 .removeBtn {
-    min-width: 44px;
     padding: 8px 10px;
     color: #c62828;
     border-color: #f0d6d6;

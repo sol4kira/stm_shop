@@ -2,7 +2,7 @@
 import { useSearchParams } from "react-router-dom";
 import styles from "./product.module.css";
 import saleStyle from "./sales.module.css";
-import { FaTimes } from "react-icons/fa";
+import { FaTimes, FaTrash } from "react-icons/fa";
 import { Plus, RefreshCw } from "lucide-react";
 import { API_URL } from "../../client";
 import { requestJson } from "../api/request";
@@ -11,6 +11,21 @@ import { useDialog } from "../hooks/useDialog";
 import { matchesSearch } from "../utils/search";
 import { getSalePaymentStatus } from "../utils/saleStatus";
 import { centsToNumber, toCents } from "../utils/money";
+import { formatDisplayDate } from "../utils/dates";
+import {
+    DEFAULT_UNIT,
+    formatQuantityWithUnit,
+    isValidQuantityForUnit,
+    quantityStep,
+    quantityValidationMessage,
+    unitName,
+} from "../utils/units";
+import {
+    isSaleLineValid,
+    saleExceedsStock,
+    salePayloadItems,
+    saleTotalCents,
+} from "../utils/saleForm";
 import toast from "react-hot-toast";
 
 function Sales(){
@@ -22,7 +37,6 @@ function Sales(){
     const [selectedProductId, setSelectedProductId] = useState("");
     const [sales, setSales]= useState([]);
     const [payment,setPayment]= useState({ salePaymentAmount:"", salePaymentType: "cash" });
-    const [credit,setCredit] = useState({ saleCreditDueDate:"" });
     const [selectedSales, setSelectedSales] = useState(null);
     const [loading, setLoading] = useState(false);
     const [loaded, setLoaded] = useState(false);
@@ -93,11 +107,13 @@ function Sales(){
     const resetForm = useCallback(() => {
         setProductInput([{ productId: "", productName: "", quantity: "", salePrice: "" }]);
         setPayment({ salePaymentType: "cash", salePaymentAmount: "" });
-        setCredit({ saleCreditDueDate: "" });
         setSelectedProductId("");
         setCustomerId("");
     }, []);
     const resetSaleMutation = saleMutation.reset;
+    const productFor = (productId) =>
+        allProducts.find((p) => String(p.productId) === String(productId));
+    const unitFor = (productId) => productFor(productId)?.productUnit || DEFAULT_UNIT;
     const openAddModal = useCallback(async () => {
         resetSaleMutation();
         resetForm();
@@ -131,6 +147,7 @@ function Sales(){
         const matchesText = matchesSearch(searchTerm, [
             item.saleId,
             item.saleDate,
+            formatDisplayDate(item.saleDate),
             item.customerName,
             item.saleTotalAmount,
             item.salePaymentType,
@@ -139,8 +156,16 @@ function Sales(){
         return matchesText && matchesPayment;
     });
 
+    const detailSale = selectedSales?.sales?.[0];
+    const detailPaymentDates = selectedSales
+        ? [...new Set([
+            ...(selectedSales.payment || []).map((row) => row.salePaymentDate),
+            ...(selectedSales.creditPayments || []).map((row) => row.paymentDate),
+        ].filter(Boolean))]
+        : [];
+
     const addProduct = () => {
-        const selected = allProducts.find(p => p.productId === parseInt(selectedProductId));
+        const selected = productFor(selectedProductId);
         if (!selected) return;
         if (productInput.find(p => String(p.productId) === String(selected.productId))) return;
         setProductInput([...productInput.filter(p => p.productId), {
@@ -171,13 +196,10 @@ function Sales(){
         isSubmitting
     );
 
-    // Totals are summed in cents so 0.10 + 0.20 is exactly 0.30.
-    const totalCents = productInput.reduce((sum, item) => {
-        const priceCents = toCents(item.salePrice);
-        const quantity = Number(item.quantity || 0);
-        if (priceCents === null || !Number.isInteger(quantity) || quantity <= 0) return sum;
-        return sum + priceCents * quantity;
-    }, 0);
+    // Totals are summed per line in cents so 10.10 * 3 is exactly 30.30, and
+    // meter quantities round the same way the backend rounds them.
+    const productRows = productInput.filter(item => item.productId);
+    const totalCents = saleTotalCents(productRows, unitFor);
     const totalSaleAmount = centsToNumber(totalCents);
     const paidInput = String(payment.salePaymentAmount ?? "").trim();
     const paidCents = paidInput === "" ? 0 : toCents(paidInput);
@@ -191,25 +213,16 @@ function Sales(){
         paidCents === null ||
         paidCents > totalCents ||
         (payment.salePaymentType !== "credit" && paidCents !== totalCents);
-    const hasCreditError = payment.salePaymentType === "credit" && !credit.saleCreditDueDate;
-    // A row is submittable only with a positive whole quantity and a valid
-    // price; totals, the stock check and the payload all use this same list.
-    const productRows = productInput.filter(item => item.productId);
-    const validItems = productRows.filter(item => {
-        const quantity = Number(item.quantity);
-        return Number.isInteger(quantity) && quantity > 0 && toCents(item.salePrice) !== null;
-    });
-    const hasItemError = productRows.some(item => {
-        const quantity = Number(item.quantity);
-        return !(Number.isInteger(quantity) && quantity > 0 && toCents(item.salePrice) !== null);
-    });
-    const hasStockError = validItems.some(item => {
-        const product = allProducts.find(p => String(p.productId) === String(item.productId));
-        return product && Number(item.quantity) > Number(product.productQuantity || 0);
-    });
+    // A row is submittable only with a quantity valid for its unit above 0
+    // and a valid price; totals, the stock check and the payload share this.
+    const validItems = productRows.filter(item => isSaleLineValid(item, unitFor(item.productId)));
+    const hasItemError = productRows.some(item => !isSaleLineValid(item, unitFor(item.productId)));
+    const hasStockError = validItems.some(item =>
+        saleExceedsStock(item, productFor(item.productId), unitFor(item.productId))
+    );
 
     const submitSale = async () => {
-        if (isSubmitting || hasStockError || hasItemError || hasCreditError || hasPaymentError || hasCustomerError) return;
+        if (isSubmitting || hasStockError || hasItemError || hasPaymentError || hasCustomerError) return;
         const items = validItems;
         if (items.length === 0) {
             toast.error("Add at least one valid item");
@@ -219,9 +232,8 @@ function Sales(){
             method: "POST",
             body: {
                 customerId: numericCustomerId,
-                items: items.map((i) => ({ productId: i.productId, quantity: Number(i.quantity), salePrice: i.salePrice })),
+                items: salePayloadItems(items, unitFor),
                 payment: { salePaymentType: payment.salePaymentType, salePaymentAmount: centsToNumber(paidCents) },
-                credit: { saleCreditDueDate: credit.saleCreditDueDate },
             },
             requestPrefix: "sale",
         });
@@ -325,31 +337,35 @@ function Sales(){
 
                         <label>Product</label>
                         <div className={saleStyle.adjust}>
-                            <select value={selectedProductId} onChange={(e) => setSelectedProductId(e.target.value)}>
+                            <select value={selectedProductId} aria-label="Select product" onChange={(e) => setSelectedProductId(e.target.value)}>
                                 <option value="">Select product</option>
                                 {allProducts.filter(p => Number(p.productQuantity) > 0 || Number(p.isActive) === 1).map(p => (
                                     <option key={p.productId} value={p.productId}>{p.productName}</option>
                                 ))}
                             </select>
-                            <button type="button" className={saleStyle.addBtn} onClick={addProduct}>Add item</button>
+                            <button type="button" className={saleStyle.addBtn} onClick={addProduct} aria-label="Add item" title="Add item"><Plus size={16} strokeWidth={2.2} aria-hidden="true"/></button>
                         </div>
 
-                        {productInput.map((item, index) => item.productId ? (
-                            <div key={item.productId} className={saleStyle.productRow}>
-                                <span>{item.productName}</span>
-                                <input type="number" placeholder="Qty" value={item.quantity} onChange={(e) => handleItemChange(index, "quantity", e.target.value)} />
-                                <input type="number" placeholder="Price" value={item.salePrice} onChange={(e) => handleItemChange(index, "salePrice", e.target.value)} />
-                                <button type="button" className={saleStyle.removeBtn} onClick={() => removeProduct(item.productId)}>Remove</button>
-                                {(() => {
-                                    const product = allProducts.find(p => String(p.productId) === String(item.productId));
-                                    const quantity = Number(item.quantity);
-                                    if (product && Number.isInteger(quantity) && quantity > 0 && quantity > Number(product.productQuantity || 0)) {
-                                        return <p style={{ color: "#b42318", fontSize: "12px" }}>Only {product.productQuantity} in stock</p>;
-                                    }
-                                    return null;
-                                })()}
-                            </div>
-                        ) : null)}
+                        {productInput.map((item, index) => {
+                            if (!item.productId) return null;
+                            const unit = unitFor(item.productId);
+                            const product = productFor(item.productId);
+                            const quantityInvalid = item.quantity !== "" && !isValidQuantityForUnit(item.quantity, unit);
+                            const exceedsStock = saleExceedsStock(item, product, unit);
+                            return (
+                                <div key={item.productId} className={saleStyle.productRow}>
+                                    <span>
+                                        {item.productName}
+                                        <em className={saleStyle.unitTag}> ({unitName(unit)})</em>
+                                    </span>
+                                    <input type="number" min="0" step={quantityStep(unit)} placeholder={`Qty (${unit})`} aria-label={`Quantity in ${unitName(unit)}`} value={item.quantity} onChange={(e) => handleItemChange(index, "quantity", e.target.value)} />
+                                    <input type="number" min="0" step="0.01" placeholder="Price" aria-label="Sale price" value={item.salePrice} onChange={(e) => handleItemChange(index, "salePrice", e.target.value)} />
+                                    <button type="button" className={saleStyle.removeBtn} onClick={() => removeProduct(item.productId)} aria-label="Remove product" title="Remove product"><FaTrash size={14} aria-hidden="true"/></button>
+                                    {quantityInvalid && <p className={saleStyle.fieldError}>{quantityValidationMessage(unit)}</p>}
+                                    {exceedsStock && <p className={saleStyle.fieldError}>Only {formatQuantityWithUnit(product.productQuantity, unit)} in stock</p>}
+                                </div>
+                            );
+                        })}
 
                         <label htmlFor="paymentMethod">Payment Method</label>
                         <select id="paymentMethod" value={payment.salePaymentType} onChange={(e)=>setPayment({...payment,salePaymentType: e.target.value})}>
@@ -364,18 +380,15 @@ function Sales(){
                                 <p className={saleStyle.creditTitle}>Credit details</p>
                                 <label htmlFor="creditAmount">Credit amount</label>
                                 <input type="text" id="creditAmount" value={centsToNumber(creditCents)} readOnly />
-                                <label htmlFor="DueDate">Due date</label>
-                                <input type="date" id="DueDate" value={credit.saleCreditDueDate} onChange={(e)=>setCredit({...credit,saleCreditDueDate:e.target.value})}/>
                             </div>
                         )}
-                        {hasItemError && <p style={{ color: "#b42318", fontSize: "12px" }}>Each item needs a whole quantity above 0 and a valid price</p>}
+                        {hasItemError && <p style={{ color: "#b42318", fontSize: "12px" }}>Each item needs a quantity valid for its unit and a valid price</p>}
                         {hasPaymentError && <p style={{ color: "#b42318", fontSize: "12px" }}>{payment.salePaymentType === "credit" ? `Paid amount cannot exceed the total (${totalSaleAmount})` : `Paid amount must equal total amount (${totalSaleAmount})`}</p>}
                         {hasCustomerError && <p style={{ color: "#b42318", fontSize: "12px" }}>Select a registered customer for credit sales</p>}
-                        {hasCreditError && <p style={{ color: "#b42318", fontSize: "12px" }}>A credit sale needs a due date</p>}
                         {saleMutation.error && <p className={styles.errorBanner} role="alert">{saleMutation.error}</p>}
                         <p className={saleStyle.total}>Total: {totalSaleAmount} birr</p>
                     </div>
-                    <button type="button" className={saleStyle.submit} disabled={isSubmitting || hasStockError || hasItemError || hasCreditError || hasPaymentError || hasCustomerError} onClick={submitSale}>{isSubmitting ? "Saving..." : "Save sale"}</button>
+                    <button type="button" className={saleStyle.submit} disabled={isSubmitting || hasStockError || hasItemError || hasPaymentError || hasCustomerError} onClick={submitSale}>{isSubmitting ? "Saving..." : "Save sale"}</button>
                 </div>
             </div>}
 
@@ -400,7 +413,7 @@ function Sales(){
                                 </button>
                             </td>
                             <td className={styles.att}>{item.customerName || "Walk-in"}</td>
-                            <td className={styles.att}>{item.saleDate}{detailsLoadingId === item.saleId ? " (loading...)" : ""}</td>
+                            <td className={styles.att}>{formatDisplayDate(item.saleDate)}{detailsLoadingId === item.saleId ? " (loading...)" : ""}</td>
                             <td className={styles.att}>{item.saleTotalAmount}</td>
                             <td className={styles.att}>{item.salePaymentType}</td>
                             <td className={styles.att}>{getSalePaymentStatus(item)}</td>
@@ -420,26 +433,29 @@ function Sales(){
                     <h3>Sale details</h3>
                     <div className={styles.modelForm}>
                         <label>Sale date</label>
-                        <input value={selectedSales.sales?.[0]?.saleDate || ""} disabled/>
+                        <input value={formatDisplayDate(detailSale?.saleDate)} disabled/>
                         <label>Payment method</label>
                         <input value={selectedSales.payment?.[0]?.salePaymentType || ""} disabled/>
-                        <label>Amount paid</label>
-                        <input value={selectedSales.sales?.[0]?.saleTotalAmount ?? ""} disabled/>
+                        <label>Sale total</label>
+                        <input value={detailSale?.saleTotalAmount ?? ""} disabled/>
+                        <label>Payment date(s)</label>
+                        <input value={detailPaymentDates.map(formatDisplayDate).join(", ") || "—"} disabled/>
                         <label>Quantity</label>
                         <input value={(selectedSales.items || []).reduce((sum, item) => sum + Number(item.quantity || 0), 0)} disabled/>
                         <label>Customer name</label>
-                        <input value={customers.find(c => String(c.customerId) === String(selectedSales.sales?.[0]?.customerId))?.customerName || "Walk-in"} disabled/>
+                        <input value={customers.find(c => String(c.customerId) === String(detailSale?.customerId))?.customerName || "Walk-in"} disabled/>
                         <label>Sale time</label>
-                        <input value={selectedSales.sales?.[0]?.saleTime || ""} disabled/>
+                        <input value={detailSale?.saleTime || ""} disabled/>
                         <h4 className={saleStyle.sectionTitle}>Products</h4>
                         <div className={saleStyle.productList}>
                             {(selectedSales.items || []).map((item, index) => {
-                                const product = allProducts.find(p => String(p.productId) === String(item.ProductId));
+                                const prod = productFor(item.ProductId);
+                                const unit = item.productUnit || prod?.productUnit;
                                 return (
                                     <div key={`${item.ProductId}-${index}`} className={saleStyle.productCard}>
-                                        <p className={saleStyle.productName}>{product?.productName || `Product #${item.ProductId}`}</p>
+                                        <p className={saleStyle.productName}>{prod?.productName || `Product #${item.ProductId}`}</p>
                                         <div className={saleStyle.productDetails}>
-                                            <span>Qty: {item.quantity}</span>
+                                            <span>Qty: {formatQuantityWithUnit(item.quantity, unit)}</span>
                                             <span>Price: {item.salePrice} birr</span>
                                             <span>Subtotal: {Number(item.quantity || 0) * Number(item.salePrice || 0)} birr</span>
                                         </div>
