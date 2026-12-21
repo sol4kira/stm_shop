@@ -1,6 +1,6 @@
 # STM Shop Management
 
-**Version 2.0.0** · **Live:** [stm-shop.vercel.app](https://stm-shop.vercel.app/)
+**Version 3.0.0** · **Live:** [stm-shop.vercel.app](https://stm-shop.vercel.app/)
 
 A full-stack shop management system built for a real family retail business. It replaces paper records with one responsive app that tracks inventory, sales, purchases, and customer and supplier credit — with reports in the Ethiopian calendar.
 
@@ -10,16 +10,25 @@ Built as both a working tool and a hands-on project covering React, Node.js, Exp
 
 ## Features
 
-- **Dashboard** — today's sales and purchases, credit deadlines, and quick actions
-- **Products / Inventory** — full CRUD with search, sorting, stock tracking, and modal forms
+- **Dashboard** — today's sales and purchases, outstanding customer and supplier credit, and quick actions
+- **Products / Inventory** — full CRUD with search, sorting, unit-aware stock tracking (`ctn`, `pec`, `mt`), and modal forms
 - **Customers & Suppliers** — add, edit, archive, and search records
-- **Sales** — multi-item sales with validation, payment status, and the permanent walk-in customer
-- **Purchases** — record stock purchases with inline creation of products and suppliers
-- **Customer Credits** — credit sales, payments, payment history, and remaining balance
-- **Supplier Credits** — purchase credits, payments, and running balances
-- **Reports** — filters, Ethiopian-year selector (computed client-side), paginated details, and CSV export
+- **Sales** — unit-aware multi-item sales with validation, payment status, and the permanent walk-in customer
+- **Purchases** — record stock purchases with a purchase date, unit-aware lines, and inline creation of products and suppliers
+- **Customer Credits** — credit sales, payments, payment dates, payment history, and remaining balance
+- **Supplier Credits** — purchase credits, payments, payment dates, and running balances
+- **Reports** — Daily, Weekly, and Monthly periods plus Ethiopian-year and custom-range filters that apply immediately, paginated details, and CSV export
+- **Dates** — app-wide `DD/MM/YYYY` display, including payment dates, report ranges, and CSV exports
 - **Responsive UI** — mobile drawer navigation, horizontally scrollable tables, and compact toolbars
 - **Security** — one shared shopkeeper login, Argon2id password hashing, server-enforced account lock, HttpOnly session cookie, CSRF protection, rate limiting, CORS allowlist, Helmet headers, and request IDs
+
+### What's new in 3.0.0
+
+- One fixed unit per product: `ctn` (carton), `pec` (piece), or `mt` (meter). Meter quantities accept up to three decimals; carton and piece quantities stay whole. The unit locks once a product has purchase or sale history.
+- Credit due dates are removed. Credit screens and reports show record dates and payment dates instead.
+- Report periods are labeled Daily, Weekly, and Monthly. Ethiopian-year and custom-range filters apply immediately and close on selection, outside click, or Escape.
+- Dates are displayed and exported as `DD/MM/YYYY`.
+- Version 3 requires a clean database rebuild from `Backend/DataBase/schema.sql`. See [Upgrading from v2](#upgrading-from-v2).
 
 ---
 
@@ -81,15 +90,29 @@ git clone https://github.com/sol4kira/stm_shop.git
 cd stm_shop
 ```
 
-### 2. Set up the database
+### 2. Set up the local v3 database
 
-Import the canonical schema into an empty MySQL 8.0.16+ (or TiDB) server:
+#### Upgrading from v2
+
+Version 3 changes the schema: products gain a fixed unit and higher-precision quantities, credit tables store original/paid amounts, and all credit due-date columns and indexes are removed. A v2 database is not compatible with the v3 API.
+
+Back up any data you need, then rebuild the database from the canonical v3 schema. Do not layer migrations on a v2 database; re-running `schema.sql` against an existing database fails on `CREATE TABLE` by design.
 
 ```bash
+# Optional: back up existing local data before resetting.
+mysqldump -u root -p stm_shop > stm_shop_v2_backup.sql
+
+# Recreate an empty local database from the v3 schema.
+mysql -u root -p -e "DROP DATABASE IF EXISTS stm_shop;"
 mysql -u root -p < Backend/DataBase/schema.sql
+
+# Verify all 15 tables were created.
+mysql -u root -p -e "SHOW TABLES FROM stm_shop;"
 ```
 
-`schema.sql` creates the `stm_shop` database, all tables, the permanent walk-in customer row (id `0`), and is safe to apply only once to an empty database.
+For TiDB Cloud Starter, run the same `Backend/DataBase/schema.sql` against a fresh database in the SQL editor.
+
+`schema.sql` creates the `stm_shop` database, all 15 tables, and the permanent walk-in customer row (id `0`). Ethiopian years are computed client-side, so there is no `ethiopian_year` table. The schema is safe to apply only once to an empty database.
 
 ### 3. Run the backend
 
@@ -110,8 +133,8 @@ db_Password=your_mysql_password
 
 # For TLS databases such as TiDB Cloud Starter: full PEM contents (not a file path)
 # db_SSL_CA="-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----"
-# Copy/import the CA certificate locally when needed. Never commit certificate
-# files such as `Backend/ca.pem` (git-ignored).
+# Keep CA material local and never commit it. Certificate files such as
+# `Backend/ca.pem` are git-ignored; TLS verification stays enabled.
 
 # Used by `npm run seed:shopkeeper`
 SHOPKEEPER_USERNAME=keeper
@@ -167,7 +190,7 @@ npm run build
 
 - **Frontend:** Vercel (root directory `Frontend`, build `npm run build`, output `dist`). Set `VITE_API_URL` to the deployed API origin at build time.
 - **Backend:** Render free web service (root directory `Backend`, start `npm start`, health check path `/api/health`).
-- **Database:** TiDB Cloud Starter (free, MySQL-compatible, TLS required).
+- **Database:** TiDB Cloud Starter (free, MySQL-compatible, TLS required). Rebuild existing v2 databases from `Backend/DataBase/schema.sql` before deploying v3; see [Upgrading from v2](#upgrading-from-v2).
 - **Keep-alive:** ping `https://<backend-host>/api/health` every 10 minutes so the free Render service (and the serverless database) stay warm. The endpoint runs `SELECT 1` and returns `200 OK` or a generic `503`.
 
 Backend production environment variables:
@@ -227,7 +250,8 @@ The UI uses a gold and charcoal theme with a responsive mobile layout.
 - In Express, specific routes such as `/:creditId/payments` must be registered before generic `/:id` routes.
 - Inside transactions, use the transaction connection, not the pool.
 - Number vs. string comparisons caused repeated bugs, fixed with `parseFloat()`.
-- Canonical schema only: apply `Backend/DataBase/schema.sql` to an empty database rather than layering migrations.
+- Canonical schema only: apply `Backend/DataBase/schema.sql` to an empty database rather than layering migrations. Version 3 requires a fresh rebuild from v2.
+- Never commit TLS certificate files such as `Backend/ca.pem`; keep CA material local and pass it through `db_SSL_CA`.
 
 ---
 

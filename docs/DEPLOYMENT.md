@@ -52,10 +52,15 @@ bind-address = 127.0.0.1
 
 Create DB, app user, schema:
 
+> **v3.0.0 schema reset:** v3 is not an in-place migration from v2. Back up any data you need, then recreate an empty database from `Backend/DataBase/schema.sql` (drop the old `stm_shop` database first). The schema creates the database and all 15 tables itself, including the walk-in customer row. Never commit `Backend/ca.pem` or other CA material; pass a remote CA PEM through `db_SSL_CA` only.
+
 ```bash
-sudo mysql < Backend/DataBase/create_db.sql
+# Optional for local v3 reset: back up, then drop the old v2 database.
+mysqldump -u root -p stm_shop > stm_shop_v2_backup.sql
+sudo mysql -e "DROP DATABASE IF EXISTS stm_shop;"
+
 # schema has 15 tables and NO ethiopian_year table (Ethiopian years are computed client-side)
-sudo mysql stm_shop < Backend/DataBase/schema.sql
+sudo mysql < Backend/DataBase/schema.sql
 
 sudo mysql <<'SQL'
 CREATE USER 'stm_app'@'127.0.0.1' IDENTIFIED BY '<strong-db-password>';
@@ -115,7 +120,7 @@ cd /opt/stm-shop/Backend
 npm run seed:shopkeeper
 ```
 
-If a remote DB is ever used instead of loopback, supply `db_SSL_CA` (PEM, real verification) — without a CA the driver fails closed.
+If a remote DB is ever used instead of loopback, supply `db_SSL_CA` (PEM, real verification) — without a CA the driver fails closed. Keep certificate files local; never commit `Backend/ca.pem` (git-ignored).
 
 ### systemd unit (`/etc/systemd/system/stm-backend.service`)
 
