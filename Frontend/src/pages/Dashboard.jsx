@@ -16,13 +16,7 @@ import {
 import styles from "./dashboard.module.css";
 import { API_URL, apiFetch } from "../../client";
 import { formatEthiopianDate } from "../utils/ethiopianYears";
-import { formatDisplayDate } from "../utils/dates";
 import { formatMoney, formatQuantity } from "../utils/money";
-import {
-  formatDueLabel,
-  getDaysUntilDue,
-  getDueSeverity,
-} from "../utils/creditDeadline";
 
 const DASHBOARD_ROW_LIMIT = 5;
 const REQUEST_TIMEOUT_MS = 15000;
@@ -67,16 +61,6 @@ function formatClockTime(date) {
 
 function sortByQuantity(list) {
   return [...list].sort((left, right) => Number(left.productQuantity) - Number(right.productQuantity));
-}
-
-function sortByDueDate(list, field) {
-  return [...list].sort((left, right) => {
-    const leftTime = new Date(left[field]).getTime();
-    const rightTime = new Date(right[field]).getTime();
-    if (Number.isNaN(leftTime)) return 1;
-    if (Number.isNaN(rightTime)) return -1;
-    return leftTime - rightTime;
-  });
 }
 
 function formatCount(total, singular) {
@@ -230,14 +214,8 @@ function Dashboard() {
     () => lowStock.filter((item) => Number(item.productQuantity) <= 0).length,
     [lowStock]
   );
-  const customerCredit = useMemo(
-    () => sortByDueDate(data.customerCredit || [], "saleCreditDueDate"),
-    [data.customerCredit]
-  );
-  const supplierCredit = useMemo(
-    () => sortByDueDate(data.supplierCredit || [], "purchaseCreditDueDate"),
-    [data.supplierCredit]
-  );
+  const customerCredit = data.customerCredit || [];
+  const supplierCredit = data.supplierCredit || [];
   const actionLabel = loading
     ? hasLoaded
       ? "Refreshing…"
@@ -402,10 +380,10 @@ function Dashboard() {
           </div>
         </Panel>
 
-        <div className={styles.deadlineGrid}>
+        <div className={styles.creditGrid}>
           <Panel
             icon={Wallet}
-            title="Customer credit deadlines"
+            title="Outstanding customer credits"
             total={customerCredit.length}
             loaded={data.customerCredit !== null}
             loading={loading}
@@ -419,31 +397,28 @@ function Dashboard() {
                 <thead>
                   <tr>
                     <th scope="col">Customer</th>
-                    <th scope="col" className={styles.num}>Amount</th>
-                    <th scope="col">Due</th>
+                    <th scope="col">Sale</th>
+                    <th scope="col" className={styles.num}>Outstanding</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {customerCredit.slice(0, DASHBOARD_ROW_LIMIT).map((item) => {
-                    const days = getDaysUntilDue(item.saleCreditDueDate);
-                    return (
-                      <tr key={item.saleCreditId ?? item.saleId}>
-                        <td>
-                          <span className={styles.partyName}>{item.customerName}</span>
-                          {item.saleId != null && (
-                            <span className={styles.rowId}>Sale #{item.saleId}</span>
-                          )}
-                        </td>
-                        <td className={styles.num}>{formatMoney(item.saleCreditAmount)}</td>
-                        <td>
-                          <span className={styles.dueDate}>{formatDisplayDate(item.saleCreditDueDate)}</span>
-                          <span className={`${styles.dueRelative} ${styles[getDueSeverity(days)]}`}>
-                            {formatDueLabel(days)}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {customerCredit.slice(0, DASHBOARD_ROW_LIMIT).map((item) => (
+                    <tr key={item.saleCreditId ?? item.saleId}>
+                      <td>
+                        <span className={styles.partyName}>{item.customerName}</span>
+                      </td>
+                      <td>
+                        {item.saleId != null ? (
+                          <Link className={styles.rowLink} to="/credits/customer">
+                            Sale #{item.saleId}
+                          </Link>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className={styles.num}>{formatMoney(item.saleCreditAmount)}</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -451,7 +426,7 @@ function Dashboard() {
 
           <Panel
             icon={Truck}
-            title="Supplier credit deadlines"
+            title="Outstanding supplier credits"
             total={supplierCredit.length}
             loaded={data.supplierCredit !== null}
             loading={loading}
@@ -465,31 +440,28 @@ function Dashboard() {
                 <thead>
                   <tr>
                     <th scope="col">Supplier</th>
-                    <th scope="col" className={styles.num}>Amount</th>
-                    <th scope="col">Due</th>
+                    <th scope="col">Purchase</th>
+                    <th scope="col" className={styles.num}>Outstanding</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {supplierCredit.slice(0, DASHBOARD_ROW_LIMIT).map((item) => {
-                    const days = getDaysUntilDue(item.purchaseCreditDueDate);
-                    return (
-                      <tr key={item.purchaseCreditId ?? item.purchaseId}>
-                        <td>
-                          <span className={styles.partyName}>{item.supplierName}</span>
-                          {item.purchaseId != null && (
-                            <span className={styles.rowId}>Purchase #{item.purchaseId}</span>
-                          )}
-                        </td>
-                        <td className={styles.num}>{formatMoney(item.purchaseCreditAmount)}</td>
-                        <td>
-                          <span className={styles.dueDate}>{formatDisplayDate(item.purchaseCreditDueDate)}</span>
-                          <span className={`${styles.dueRelative} ${styles[getDueSeverity(days)]}`}>
-                            {formatDueLabel(days)}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {supplierCredit.slice(0, DASHBOARD_ROW_LIMIT).map((item) => (
+                    <tr key={item.purchaseCreditId ?? item.purchaseId}>
+                      <td>
+                        <span className={styles.partyName}>{item.supplierName}</span>
+                      </td>
+                      <td>
+                        {item.purchaseId != null ? (
+                          <Link className={styles.rowLink} to="/credits/supplier">
+                            Purchase #{item.purchaseId}
+                          </Link>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className={styles.num}>{formatMoney(item.purchaseCreditAmount)}</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>

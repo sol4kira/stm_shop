@@ -10,7 +10,6 @@ const config = {
   creditAmountKey: "saleCreditAmount",
   originalKey: "saleCreditOriginalAmount",
   paidKey: "saleCreditPaidAmount",
-  dueDateKey: "saleCreditDueDate",
   recordIdKey: "saleId",
   paymentIdKey: "saleCreditPaymentId",
   paymentAmountKey: "saleCreditPaymentAmount",
@@ -26,6 +25,21 @@ const config = {
   loadErrorMessage: "Failed to load customer credits",
   paymentsUrl: (creditId) => `/api/sale-credit/${creditId}/payments`,
   paymentUrl: (creditId) => `/api/sale-credit/${creditId}/payment`,
+  detail: {
+    url: (recordId) => `/api/sales/${recordId}`,
+    rootKey: "sales",
+    dateKey: "saleDate",
+    timeKey: "saleTime",
+    totalKey: "saleTotalAmount",
+    paymentTypeKey: "salePaymentType",
+    paymentDateKey: "salePaymentDate",
+    itemPriceKey: "salePrice",
+    recordLabel: "Sale",
+    partyLabel: "Customer name",
+    dateLabel: "Sale date",
+    totalLabel: "Sale total",
+    timeLabel: "Sale time",
+  },
 };
 
 function CustomerCredit() {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styles from "../pages/product.module.css";
+import saleStyle from "../pages/sales.module.css";
 import { FaTimes } from "react-icons/fa";
 import { RefreshCw } from "lucide-react";
 import { API_URL } from "../../client";
@@ -8,6 +9,14 @@ import { useMutation } from "../hooks/useMutation";
 import { useDialog } from "../hooks/useDialog";
 import { centsToNumber, formatMoney, toCents } from "../utils/money";
 import { matchesSearch } from "../utils/search";
+import { formatDisplayDate } from "../utils/dates";
+import { formatQuantityWithUnit } from "../utils/units";
+import {
+  collectPaymentDates,
+  formatPaymentDates,
+  readCreditAmounts,
+  sortCreditRows,
+} from "../utils/creditLedger";
 import toast from "react-hot-toast";
 
 const SEARCH_FIELDS = [
@@ -15,40 +24,30 @@ const SEARCH_FIELDS = [
   "initialAmount",
   "paid",
   "remaining",
-  "dueDate",
+  "paymentDate",
+  "paymentDateLabel",
   "recordId",
 ];
-
-function readAmounts(config, item) {
-  const remaining = Number(item?.[config.creditAmountKey] ?? 0) || 0;
-  const originalValue = item?.[config.originalKey];
-  const paidValue = item?.[config.paidKey];
-  const initialAmount =
-    originalValue === undefined || originalValue === null
-      ? remaining
-      : Number(originalValue) || 0;
-  const paid =
-    paidValue === undefined || paidValue === null
-      ? Math.max(initialAmount - remaining, 0)
-      : Number(paidValue) || 0;
-  return { initialAmount, paid, remaining };
-}
 
 function CreditLedger({ config }) {
   const [credit, setCredit] = useState([]);
   const [parties, setParties] = useState([]);
+  const [products, setProducts] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [filteredBy, setFilteredBy] = useState("date");
   const [payment, setPayment] = useState({ amount: "" });
   const [selectedCredit, setSelectedCredit] = useState(null);
   const [creditHistory, setCreditHistory] = useState(null);
   const [creditPayments, setCreditPayments] = useState([]);
+  const [creditDetail, setCreditDetail] = useState(null);
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [readError, setReadError] = useState("");
   const [historyLoadingId, setHistoryLoadingId] = useState(null);
+  const [detailsLoadingId, setDetailsLoadingId] = useState(null);
   const readAbortRef = useRef(null);
   const historyAbortRef = useRef(null);
+  const detailAbortRef = useRef(null);
   const mutation = useMutation();
   const {
     pending: isPaying,
@@ -62,6 +61,7 @@ function CreditLedger({ config }) {
     return () => {
       readAbortRef.current?.abort();
       historyAbortRef.current?.abort();
+      detailAbortRef.current?.abort();
     };
   }, []);
 
@@ -183,10 +183,53 @@ function CreditLedger({ config }) {
     setCreditPayments([]);
   };
 
+  const closeDetails = () => {
+    detailAbortRef.current?.abort();
+    setCreditDetail(null);
+  };
+
+  const openDetails = async (recordId) => {
+    if (recordId === null || recordId === undefined) return;
+    detailAbortRef.current?.abort();
+    const controller = new AbortController();
+    detailAbortRef.current = controller;
+    setDetailsLoadingId(recordId);
+    try {
+      const [detailData, productData] = await Promise.all([
+        requestJson(`${API_URL}${config.detail.url(recordId)}`, {
+          signal: controller.signal,
+        }),
+        products.length > 0
+          ? Promise.resolve(products)
+          : requestJson(`${API_URL}/api/products`, {
+              signal: controller.signal,
+            }).catch((error) => {
+              if (error?.aborted) throw error;
+              return [];
+            }),
+      ]);
+      if (controller.signal.aborted) return;
+      setCreditDetail(detailData);
+      if (Array.isArray(productData) && productData.length > 0) {
+        setProducts(productData);
+      }
+    } catch (error) {
+      if (error?.aborted || controller.signal.aborted) return;
+      toast.error(error?.message || "Failed to load details");
+    } finally {
+      if (detailAbortRef.current === controller) {
+        detailAbortRef.current = null;
+        setDetailsLoadingId(null);
+      }
+    }
+  };
+
   const { dialogRef: paymentDialogRef, overlayHandlers: paymentOverlayHandlers } =
     useDialog(Boolean(selectedCredit), closePaymentModal, isPaying);
   const { dialogRef: historyDialogRef, overlayHandlers: historyOverlayHandlers } =
     useDialog(Boolean(creditHistory), closeHistoryModal, false);
+  const { dialogRef: detailDialogRef, overlayHandlers: detailOverlayHandlers } =
+    useDialog(Boolean(creditDetail), closeDetails, false);
 
   const remainingCents = selectedCredit
     ? toCents(selectedCredit[config.creditAmountKey] ?? 0) ?? 0
@@ -232,24 +275,25 @@ function CreditLedger({ config }) {
   };
 
   const sortedCredit = useMemo(() => {
-    return [...credit]
+    const rows = credit
       .map((item) => {
-        const amounts = readAmounts(config, item);
+        const amounts = readCreditAmounts(config, item);
         const partyName = partyNameFor(item);
-        const dueDate = item[config.dueDateKey] || "";
+        const paymentDate = item.lastPaymentDate || "";
         const recordId = item[config.recordIdKey];
         return {
           item,
           partyName,
           ...amounts,
-          dueDate,
+          paymentDate,
           recordId,
           searchFields: {
             partyName,
             initialAmount: amounts.initialAmount,
             paid: amounts.paid,
             remaining: amounts.remaining,
-            dueDate,
+            paymentDate,
+            paymentDateLabel: paymentDate ? formatDisplayDate(paymentDate) : "",
             recordId,
           },
         };
@@ -259,22 +303,32 @@ function CreditLedger({ config }) {
           searchTerm,
           SEARCH_FIELDS.map((key) => entry.searchFields[key])
         )
-      )
-      .sort((a, b) => {
-        if (filteredBy === "name") {
-          return a.partyName.localeCompare(b.partyName);
-        }
-        return String(a.dueDate).localeCompare(String(b.dueDate));
-      });
+      );
+    return sortCreditRows(rows, filteredBy);
   }, [credit, config, filteredBy, partyNameFor, searchTerm]);
 
   const selectedAmounts = selectedCredit
-    ? readAmounts(config, selectedCredit)
+    ? readCreditAmounts(config, selectedCredit)
     : null;
   const lastPayment =
     creditPayments.length > 0
       ? creditPayments[creditPayments.length - 1]
       : null;
+
+  const detailRecord = creditDetail?.[config.detail.rootKey]?.[0] || null;
+  const detailItems = creditDetail?.items || [];
+  const detailPaymentDates = creditDetail
+    ? collectPaymentDates(creditDetail, config.detail.paymentDateKey)
+    : [];
+  const detailPartyName = detailRecord
+    ? partyNameFor(detailRecord) || config.unknownPartyLabel
+    : "";
+  const detailTotalQuantity = detailItems.reduce(
+    (sum, item) => sum + Number(item.quantity || 0),
+    0
+  );
+  const detailProductFor = (productId) =>
+    products.find((product) => String(product.productId) === String(productId));
 
   return (
     <div>
@@ -322,7 +376,7 @@ function CreditLedger({ config }) {
           aria-label={config.sortLabel}
           onChange={(event) => setFilteredBy(event.target.value)}
         >
-          <option value="date">Sort by due date</option>
+          <option value="date">Sort by payment date</option>
           <option value="name">Name</option>
         </select>
       </div>
@@ -341,14 +395,14 @@ function CreditLedger({ config }) {
             <th className={styles.names}>Initial Amount</th>
             <th className={styles.names}>Paid</th>
             <th className={styles.names}>Remaining</th>
-            <th className={styles.names}>Due date</th>
+            <th className={styles.names}>Payment date</th>
             <th className={styles.names}>{config.recordColumnLabel}</th>
             <th className={styles.names}>Action</th>
           </tr>
         </thead>
         <tbody className={styles.body}>
           {sortedCredit.map(
-            ({ item, partyName, initialAmount, paid, remaining, dueDate, recordId }) => {
+            ({ item, partyName, initialAmount, paid, remaining, paymentDate, recordId }) => {
               const creditId = item[config.creditIdKey];
               const isLoadingHistory = historyLoadingId === creditId;
               return (
@@ -366,10 +420,19 @@ function CreditLedger({ config }) {
                   <td className={styles.att}>{formatMoney(paid)}</td>
                   <td className={styles.att}>{formatMoney(remaining)}</td>
                   <td className={styles.att}>
-                    {dueDate}
+                    {formatDisplayDate(paymentDate)}
                     {isLoadingHistory ? " (loading...)" : ""}
                   </td>
-                  <td className={styles.att}>{recordId}</td>
+                  <td className={styles.att}>
+                    <button
+                      type="button"
+                      className={styles.rowButton}
+                      onClick={() => void openDetails(recordId)}
+                    >
+                      {recordId}
+                    </button>
+                    {detailsLoadingId === recordId ? " (loading...)" : ""}
+                  </td>
                   <td className={styles.att}>
                     <button
                       type="button"
@@ -485,7 +548,7 @@ function CreditLedger({ config }) {
                     key={row[config.paymentIdKey] || index}
                     className={styles.historyRow}
                   >
-                    <span>{row.paymentDate}</span>
+                    <span>{formatDisplayDate(row.paymentDate)}</span>
                     <span>{formatMoney(row[config.paymentAmountKey])}</span>
                   </div>
                 ))}
@@ -493,6 +556,83 @@ function CreditLedger({ config }) {
             ) : (
               <p>No payments made yet.</p>
             )}
+          </div>
+        </div>
+      )}
+
+      {creditDetail && (
+        <div className={styles.overlay} {...detailOverlayHandlers}>
+          <div
+            ref={detailDialogRef}
+            className={styles.model}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${config.detail.recordLabel} details`}
+          >
+            <button
+              type="button"
+              onClick={closeDetails}
+              className={styles.closeBtn}
+              aria-label="Close"
+            >
+              <FaTimes />
+            </button>
+            <h3>{config.detail.recordLabel} details</h3>
+            <div className={styles.modelForm}>
+              <label>{config.detail.dateLabel}</label>
+              <input
+                value={formatDisplayDate(detailRecord?.[config.detail.dateKey])}
+                disabled
+              />
+              <label>Payment method</label>
+              <input
+                value={
+                  creditDetail.payment?.[0]?.[config.detail.paymentTypeKey] || ""
+                }
+                disabled
+              />
+              <label>{config.detail.totalLabel}</label>
+              <input
+                value={detailRecord?.[config.detail.totalKey] ?? ""}
+                disabled
+              />
+              <label>Payment date(s)</label>
+              <input value={formatPaymentDates(detailPaymentDates)} disabled />
+              <label>Quantity</label>
+              <input value={detailTotalQuantity} disabled />
+              <label>{config.detail.partyLabel}</label>
+              <input value={detailPartyName} disabled />
+              <label>{config.detail.timeLabel}</label>
+              <input value={detailRecord?.[config.detail.timeKey] || ""} disabled />
+              <h4 className={saleStyle.sectionTitle}>Products</h4>
+              <div className={saleStyle.productList}>
+                {detailItems.map((item, index) => {
+                  const productId = item.ProductId ?? item.productId;
+                  const product = detailProductFor(productId);
+                  const unit = item.productUnit || product?.productUnit;
+                  const price = item[config.detail.itemPriceKey];
+                  const subtotal =
+                    Number(item.quantity || 0) * Number(price || 0);
+                  return (
+                    <div
+                      key={`${productId}-${index}`}
+                      className={saleStyle.productCard}
+                    >
+                      <p className={saleStyle.productName}>
+                        {product?.productName || `Product #${productId}`}
+                      </p>
+                      <div className={saleStyle.productDetails}>
+                        <span>
+                          Qty: {formatQuantityWithUnit(item.quantity, unit)}
+                        </span>
+                        <span>Price: {formatMoney(price)}</span>
+                        <span>Subtotal: {formatMoney(subtotal)}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
       )}

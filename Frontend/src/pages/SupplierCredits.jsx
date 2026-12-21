@@ -10,7 +10,6 @@ const config = {
   creditAmountKey: "purchaseCreditAmount",
   originalKey: "purchaseCreditOriginalAmount",
   paidKey: "purchaseCreditPaidAmount",
-  dueDateKey: "purchaseCreditDueDate",
   recordIdKey: "purchaseId",
   paymentIdKey: "purchaseCreditPaymentId",
   paymentAmountKey: "purchaseCreditPaymentAmount",
@@ -26,6 +25,21 @@ const config = {
   loadErrorMessage: "Failed to load supplier credits",
   paymentsUrl: (creditId) => `/api/purchase-credit/${creditId}/payments`,
   paymentUrl: (creditId) => `/api/purchase-credit/${creditId}/payment`,
+  detail: {
+    url: (recordId) => `/api/purchase/${recordId}`,
+    rootKey: "purchase",
+    dateKey: "purchaseDate",
+    timeKey: "purchaseTime",
+    totalKey: "purchaseTotalAmount",
+    paymentTypeKey: "purchasePaymentType",
+    paymentDateKey: "purchasePaymentDate",
+    itemPriceKey: "purchasePrice",
+    recordLabel: "Purchase",
+    partyLabel: "Supplier name",
+    dateLabel: "Purchase date",
+    totalLabel: "Purchase total",
+    timeLabel: "Purchase time",
+  },
 };
 
 function SupplierCredit() {
