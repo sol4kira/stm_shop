@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { EXPORT_PAGE_SIZE, collectReportRows } from "./reportExport.js";
+import { EXPORT_PAGE_SIZE, collectReportRows, formatCsvDate } from "./reportExport.js";
+
+test("formatCsvDate renders DD/MM/YYYY and blanks missing or invalid values", () => {
+  assert.equal(formatCsvDate("2026-07-06"), "06/07/2026");
+  assert.equal(formatCsvDate("2026-07-06T10:30:00"), "06/07/2026");
+  assert.equal(formatCsvDate(new Date(2026, 0, 1)), "01/01/2026");
+  assert.equal(formatCsvDate(null), "");
+  assert.equal(formatCsvDate(""), "");
+  assert.equal(formatCsvDate("not-a-date"), "");
+});
 
 test("collectReportRows pages until totalPages is reached", async () => {
   const calls = [];

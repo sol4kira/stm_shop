@@ -9,36 +9,41 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { DatePickerInput } from "@mantine/dates";
-import dayjs from "dayjs";
 import "@mantine/core/styles.css";
 import "@mantine/dates/styles.css";
 import { FaTimes } from "react-icons/fa";
 import { API_URL } from "../../client";
 import { requestJson } from "../api/request";
 import { useDialog } from "../hooks/useDialog";
+import { formatDisplayDate } from "../utils/dates";
 import { getEthiopianYearOptions } from "../utils/ethiopianYears";
-import { getReportDateRange } from "../utils/reportDates";
+import {
+  formatReportDateRange,
+  getAutoApplyCustomRange,
+  getReportDateRange,
+  toIsoDate,
+} from "../utils/reportDates";
 import { formatMoney } from "../utils/money";
 import { buildCsv } from "../utils/csv";
 import { getSalePaymentStatus } from "../utils/saleStatus";
-import { collectReportRows, downloadCsvFile } from "../utils/reportExport";
+import { collectReportRows, downloadCsvFile, formatCsvDate } from "../utils/reportExport";
 import toast from "react-hot-toast";
 
 const PRESET_FILTERS = [
-  { key: "today", label: "Today" },
-  { key: "thisWeek", label: "This week" },
-  { key: "thisMonth", label: "This month" },
+  { key: "today", label: "Daily" },
+  { key: "thisWeek", label: "Weekly" },
+  { key: "thisMonth", label: "Monthly" },
 ];
 
 const datePopoverProps = { position: "bottom-start", withinPortal: true };
+// Keep calendar clicks inside the custom-range panel so outside-click closing
+// does not treat the date picker popover as an outside click.
+const filterDatePopoverProps = { position: "bottom-start", withinPortal: false };
 
 const SALES_EXPORT_COLUMNS = [
   { label: "Sale ID", value: "saleId" },
   { label: "Customer name", value: (row) => row.customerName || "Walk-in" },
-  {
-    label: "Date",
-    value: (row) => (row.saleDate ? dayjs(row.saleDate).format("YYYY-MM-DD") : ""),
-  },
+  { label: "Date", value: (row) => formatCsvDate(row.saleDate) },
   { label: "Total amount", value: "saleTotalAmount" },
   { label: "Payment type", value: "salePaymentType" },
   { label: "Payment status", value: (row) => getSalePaymentStatus(row) },
@@ -47,10 +52,7 @@ const SALES_EXPORT_COLUMNS = [
 const PURCHASE_EXPORT_COLUMNS = [
   { label: "Purchase ID", value: "purchaseId" },
   { label: "Supplier name", value: (row) => row.supplierName || "" },
-  {
-    label: "Date",
-    value: (row) => (row.purchaseDate ? dayjs(row.purchaseDate).format("YYYY-MM-DD") : ""),
-  },
+  { label: "Date", value: (row) => formatCsvDate(row.purchaseDate) },
   { label: "Total amount", value: "purchaseTotalAmount" },
   { label: "Payment type", value: "purchasePaymentType" },
 ];
@@ -60,18 +62,10 @@ function formatRecordCount(value) {
   return count === 1 ? "1 record" : `${count} records`;
 }
 
-function formatRangeLabel(from, to) {
-  const start = dayjs(from);
-  const end = dayjs(to);
-  if (!start.isValid() || !end.isValid()) return "";
-  if (from === to) return start.format("MMM D, YYYY");
-  return `${start.format("MMM D, YYYY")} – ${end.format("MMM D, YYYY")}`;
-}
-
 function formatFilterLabel(filter) {
-  if (filter === "today") return "Today";
-  if (filter === "thisWeek") return "This week";
-  if (filter === "thisMonth") return "This month";
+  if (filter === "today") return "Daily";
+  if (filter === "thisWeek") return "Weekly";
+  if (filter === "thisMonth") return "Monthly";
   if (filter === "ethiopianYear") return "Ethiopian year";
   if (filter === "custom") return "Custom range";
   return filter;
@@ -162,6 +156,8 @@ function Report() {
   const exportWrapRef = useRef(null);
   const exportButtonRef = useRef(null);
   const exportMenuRef = useRef(null);
+  const yearFilterRef = useRef(null);
+  const customFilterRef = useRef(null);
 
   useEffect(() => {
     return () => {
@@ -200,6 +196,35 @@ function Report() {
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [showExportMenu]);
+
+  // Filter panels: close on outside click or Escape. Date-picker popovers for
+  // the custom range render inside their filter control, so calendar clicks
+  // stay inside the panel and do not dismiss it.
+  useEffect(() => {
+    if (!showYearInput && !showCustomInput) return undefined;
+
+    const handlePointer = (event) => {
+      const target = event.target;
+      if (showYearInput && yearFilterRef.current?.contains(target)) return;
+      if (showCustomInput && customFilterRef.current?.contains(target)) return;
+      setShowYearInput(false);
+      setShowCustomInput(false);
+    };
+    const handleKeyDown = (event) => {
+      if (event.key !== "Escape") return;
+      setShowYearInput(false);
+      setShowCustomInput(false);
+    };
+
+    document.addEventListener("mousedown", handlePointer);
+    document.addEventListener("touchstart", handlePointer, { passive: true });
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointer);
+      document.removeEventListener("touchstart", handlePointer);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [showYearInput, showCustomInput]);
 
   const handleExportMenuKeyDown = (event) => {
     if (event.key === "Escape") {
@@ -371,36 +396,46 @@ function Report() {
     void loadCurrentRange(from, to, null, { reset: true });
   };
 
-  const applyEthiopianYear = () => {
+  const applyEthiopianYear = (value) => {
     const selected = ethiopianYears.find(
-      (year) => String(year.ethiopianYear) === String(selectedYearValue)
+      (year) => String(year.ethiopianYear) === String(value)
     );
     if (!selected) return;
+    setSelectedEcYear(String(value));
     setActiveFilter("ethiopianYear");
     setActiveFrom(selected.startDate);
     // The backend reads the half-open range; the inclusive end is only for display.
     setActiveTo(selected.endDateInclusive);
     setActiveEndExclusive(selected.endDateExclusive);
     setShowYearInput(false);
+    setShowCustomInput(false);
     void loadCurrentRange(selected.startDate, selected.endDateInclusive, selected.endDateExclusive, {
       reset: true,
     });
   };
 
-  const applyCustomRange = () => {
-    if (!fromDate || !toDate) return;
-    const formattedFromDate = dayjs(fromDate).format("YYYY-MM-DD");
-    const formattedToDate = dayjs(toDate).format("YYYY-MM-DD");
-    if (dayjs(formattedFromDate).isAfter(dayjs(formattedToDate), "day")) {
-      toast.error("From date must be on or before To date");
-      return;
-    }
+  const applyCustomRange = (fromIso, toIso) => {
     setActiveFilter("custom");
-    setActiveFrom(formattedFromDate);
-    setActiveTo(formattedToDate);
+    setActiveFrom(fromIso);
+    setActiveTo(toIso);
     setActiveEndExclusive(null);
     setShowCustomInput(false);
-    void loadCurrentRange(formattedFromDate, formattedToDate, null, { reset: true });
+    setShowYearInput(false);
+    void loadCurrentRange(fromIso, toIso, null, { reset: true });
+  };
+
+  const handleCustomDateChange = (which, value) => {
+    const nextFrom = which === "from" ? value : fromDate;
+    const nextTo = which === "to" ? value : toDate;
+    if (which === "from") setFromDate(value);
+    else setToDate(value);
+    if (!nextFrom || !nextTo) return;
+    const range = getAutoApplyCustomRange(nextFrom, nextTo);
+    if (range) {
+      applyCustomRange(range.from, range.to);
+    } else {
+      toast.error("From date must be on or before To date");
+    }
   };
 
   const fetchDaySales = async (date, day, requestId, signal) => {
@@ -424,9 +459,10 @@ function Report() {
 
   const applyCompare = () => {
     if (comparing || !date1 || !date2) return;
-    const first = dayjs(date1).format("YYYY-MM-DD");
-    const second = dayjs(date2).format("YYYY-MM-DD");
-    if (dayjs(first).isAfter(dayjs(second), "day")) {
+    const first = toIsoDate(date1);
+    const second = toIsoDate(date2);
+    if (!first || !second) return;
+    if (first > second) {
       toast.error("Day 1 must be on or before Day 2");
       return;
     }
@@ -454,7 +490,7 @@ function Report() {
   const salesCount = Number(salesSummary.totalCount || 0);
   const purchaseCount = Number(purchaseSummary.totalCount || 0);
   const creditCount = Number(customerCredit.totalCount || 0);
-  const rangeLabel = formatRangeLabel(activeFrom, activeTo);
+  const rangeLabel = formatReportDateRange(activeFrom, activeTo);
   const hasResults = salesCount > 0 || purchaseCount > 0;
   const day1Value = day1Loaded ? Number(day1Result.totalAmount || 0) : null;
   const day2Value = day2Loaded ? Number(day2Result.totalAmount || 0) : null;
@@ -663,7 +699,7 @@ function Report() {
           })}
         </div>
 
-        <div className={report.filterControl}>
+        <div className={report.filterControl} ref={yearFilterRef}>
           <button
             type="button"
             onClick={toggleYearPicker}
@@ -680,7 +716,7 @@ function Report() {
               <select
                 className={report.selectInput}
                 value={selectedYearValue}
-                onChange={(event) => setSelectedEcYear(event.target.value)}
+                onChange={(event) => applyEthiopianYear(event.target.value)}
                 aria-label="Select Ethiopian year"
               >
                 {ethiopianYears.length === 0 && <option value="">No data yet</option>}
@@ -690,14 +726,6 @@ function Report() {
                   </option>
                 ))}
               </select>
-              <button
-                type="button"
-                className={report.primaryButton}
-                onClick={applyEthiopianYear}
-                disabled={!selectedYearValue}
-              >
-                Apply
-              </button>
               {yearLoadError && (
                 <p className={report.rangeText} role="status">
                   Could not load earlier years; showing the current year only.
@@ -707,7 +735,7 @@ function Report() {
           )}
         </div>
 
-        <div className={report.filterControl}>
+        <div className={report.filterControl} ref={customFilterRef}>
           <button
             type="button"
             onClick={() => {
@@ -726,28 +754,22 @@ function Report() {
             <div className={report.expandSection}>
               <DatePickerInput
                 value={fromDate}
-                onChange={setFromDate}
+                onChange={(value) => handleCustomDateChange("from", value)}
                 placeholder="From date"
                 aria-label="From date"
                 className={report.dateInput}
-                popoverProps={datePopoverProps}
+                valueFormat="DD/MM/YYYY"
+                popoverProps={filterDatePopoverProps}
               />
               <DatePickerInput
                 value={toDate}
-                onChange={setToDate}
+                onChange={(value) => handleCustomDateChange("to", value)}
                 placeholder="To date"
                 aria-label="To date"
                 className={report.dateInput}
-                popoverProps={datePopoverProps}
+                valueFormat="DD/MM/YYYY"
+                popoverProps={filterDatePopoverProps}
               />
-              <button
-                type="button"
-                className={report.primaryButton}
-                onClick={applyCustomRange}
-                disabled={!fromDate || !toDate}
-              >
-                Apply
-              </button>
             </div>
           )}
         </div>
@@ -862,7 +884,7 @@ function Report() {
                       modalData.rows.map((item, index) => (
                         <tr key={item.saleId ?? index}>
                           <td className={report.att}>{item.customerName}</td>
-                          <td className={report.att}>{dayjs(item.saleDate).format("MMM D, YYYY")}</td>
+                          <td className={report.att}>{formatDisplayDate(item.saleDate)}</td>
                           <td className={report.att}>{formatMoney(item.saleTotalAmount)}</td>
                           <td className={report.att}>{item.salePaymentType}</td>
                           <td className={report.att}>{getSalePaymentStatus(item)}</td>
@@ -911,7 +933,7 @@ function Report() {
                         <tr key={index}>
                           <td className={report.att}>{item.supplierName}</td>
                           <td className={report.att}>
-                            {dayjs(item.purchaseDate).format("MMM D, YYYY")}
+                            {formatDisplayDate(item.purchaseDate)}
                           </td>
                           <td className={report.att}>{formatMoney(item.purchaseTotalAmount)}</td>
                           <td className={report.att}>{item.purchasePaymentType}</td>
@@ -940,17 +962,19 @@ function Report() {
                     <tr>
                       <th className={report.names}>Customer name</th>
                       <th className={report.names}>Credit amount</th>
-                      <th className={report.names}>Credit due date</th>
+                      <th className={report.names}>Sale date</th>
+                      <th className={report.names}>Payment date</th>
                     </tr>
                   </thead>
                   <tbody className={report.body}>
                     {modalData.rows &&
                       modalData.rows.map((item, index) => (
-                        <tr key={index}>
+                        <tr key={item.saleId ?? index}>
                           <td className={report.att}>{item.customerName}</td>
                           <td className={report.att}>{formatMoney(item.saleCreditAmount)}</td>
+                          <td className={report.att}>{formatDisplayDate(item.saleDate)}</td>
                           <td className={report.att}>
-                            {dayjs(item.saleCreditDueDate).format("MMM D, YYYY")}
+                            {formatDisplayDate(item.lastPaymentDate)}
                           </td>
                         </tr>
                       ))}
@@ -1019,6 +1043,7 @@ function Report() {
                   value={date1}
                   onChange={setDate1}
                   placeholder="Select date"
+                  valueFormat="DD/MM/YYYY"
                   popoverProps={datePopoverProps}
                 />
               </div>
@@ -1029,6 +1054,7 @@ function Report() {
                   value={date2}
                   onChange={setDate2}
                   placeholder="Select date"
+                  valueFormat="DD/MM/YYYY"
                   popoverProps={datePopoverProps}
                 />
               </div>
@@ -1046,14 +1072,14 @@ function Report() {
             {day1Loaded || day2Loaded ? (
               <div className={report.compareResultsRow}>
                 <div className={report.compareResultCard}>
-                  <h4>{day1Date ? dayjs(day1Date).format("MMM D, YYYY") : "Day 1"}</h4>
+                  <h4>{day1Date ? formatDisplayDate(day1Date) : "Day 1"}</h4>
                   <p className={report.compareValue}>
                     {day1Loaded ? formatMoney(day1Value) : "—"}
                   </p>
                   <p className={report.compareMeta}>Sales total</p>
                 </div>
                 <div className={report.compareResultCard}>
-                  <h4>{day2Date ? dayjs(day2Date).format("MMM D, YYYY") : "Day 2"}</h4>
+                  <h4>{day2Date ? formatDisplayDate(day2Date) : "Day 2"}</h4>
                   <p className={report.compareValue}>
                     {day2Loaded ? formatMoney(day2Value) : "—"}
                   </p>

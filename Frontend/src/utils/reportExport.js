@@ -1,7 +1,15 @@
 // Report export helpers. The API caps detail pages at 500 rows, so exports
 // walk every page instead of asking for one oversized `limit`.
+import { formatDisplayDate } from "./dates.js";
+
 export const EXPORT_PAGE_SIZE = 500;
 const DEFAULT_MAX_PAGES = 10000;
+
+export function formatCsvDate(value) {
+  if (value === null || value === undefined || value === "") return "";
+  const formatted = formatDisplayDate(value);
+  return formatted === "—" ? "" : formatted;
+}
 
 export async function collectReportRows(
   fetchPage,
