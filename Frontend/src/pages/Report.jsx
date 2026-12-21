@@ -128,6 +128,8 @@ function Report() {
 
   const [showCustomInput, setShowCustomInput] = useState(false);
   const [showYearInput, setShowYearInput] = useState(false);
+  const [yearMenuOpen, setYearMenuOpen] = useState(false);
+  const [customRangeError, setCustomRangeError] = useState("");
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [selectedEcYear, setSelectedEcYear] = useState(
     ethiopianYears[0] ? String(ethiopianYears[0].ethiopianYear) : ""
@@ -209,11 +211,13 @@ function Report() {
       if (showCustomInput && customFilterRef.current?.contains(target)) return;
       setShowYearInput(false);
       setShowCustomInput(false);
+      setYearMenuOpen(false);
     };
     const handleKeyDown = (event) => {
       if (event.key !== "Escape") return;
       setShowYearInput(false);
       setShowCustomInput(false);
+      setYearMenuOpen(false);
     };
 
     document.addEventListener("mousedown", handlePointer);
@@ -276,6 +280,8 @@ function Report() {
     const next = !showYearInput;
     setShowYearInput(next);
     setShowCustomInput(false);
+    setYearMenuOpen(false);
+    setCustomRangeError("");
     if (next) void loadEarliestTransactionDate();
   };
 
@@ -287,6 +293,9 @@ function Report() {
     : ethiopianYears[0]
       ? String(ethiopianYears[0].ethiopianYear)
       : "";
+  const selectedYearOption = ethiopianYears.find(
+    (year) => String(year.ethiopianYear) === String(selectedYearValue)
+  );
 
   const noModelData = !modalData.rows || modalData.rows.length === 0;
 
@@ -392,6 +401,10 @@ function Report() {
     setActiveTo(to);
     setShowYearInput(false);
     setShowCustomInput(false);
+    setYearMenuOpen(false);
+    setFromDate(null);
+    setToDate(null);
+    setCustomRangeError("");
     setShowExportMenu(false);
     void loadCurrentRange(from, to, null, { reset: true });
   };
@@ -409,6 +422,10 @@ function Report() {
     setActiveEndExclusive(selected.endDateExclusive);
     setShowYearInput(false);
     setShowCustomInput(false);
+    setYearMenuOpen(false);
+    setFromDate(null);
+    setToDate(null);
+    setCustomRangeError("");
     void loadCurrentRange(selected.startDate, selected.endDateInclusive, selected.endDateExclusive, {
       reset: true,
     });
@@ -421,21 +438,32 @@ function Report() {
     setActiveEndExclusive(null);
     setShowCustomInput(false);
     setShowYearInput(false);
+    setYearMenuOpen(false);
+    setCustomRangeError("");
     void loadCurrentRange(fromIso, toIso, null, { reset: true });
   };
 
+  const toggleCustomPicker = () => {
+    const next = !showCustomInput;
+    setShowCustomInput(next);
+    setShowYearInput(false);
+    setYearMenuOpen(false);
+    setCustomRangeError("");
+  };
+
   const handleCustomDateChange = (which, value) => {
-    const nextFrom = which === "from" ? value : fromDate;
-    const nextTo = which === "to" ? value : toDate;
     if (which === "from") setFromDate(value);
     else setToDate(value);
-    if (!nextFrom || !nextTo) return;
-    const range = getAutoApplyCustomRange(nextFrom, nextTo);
-    if (range) {
-      applyCustomRange(range.from, range.to);
-    } else {
-      toast.error("From date must be on or before To date");
+    setCustomRangeError("");
+  };
+
+  const applyCustomFromInputs = () => {
+    const range = getAutoApplyCustomRange(fromDate, toDate);
+    if (!range) {
+      setCustomRangeError("Choose both dates, with From date on or before To date.");
+      return;
     }
+    applyCustomRange(range.from, range.to);
   };
 
   const fetchDaySales = async (date, day, requestId, signal) => {
@@ -713,19 +741,55 @@ function Report() {
           </button>
           {showYearInput && (
             <div className={report.expandSection}>
-              <select
-                className={report.selectInput}
-                value={selectedYearValue}
-                onChange={(event) => applyEthiopianYear(event.target.value)}
-                aria-label="Select Ethiopian year"
+              <div className={report.yearSelect}>
+                <button
+                  type="button"
+                  className={report.yearSelectButton}
+                  onClick={() => setYearMenuOpen((open) => !open)}
+                  aria-haspopup="listbox"
+                  aria-expanded={yearMenuOpen}
+                  aria-label="Select Ethiopian year"
+                >
+                  <span className={report.yearSelectLabel}>
+                    {selectedYearOption ? selectedYearOption.label : "No data yet"}
+                  </span>
+                  <ChevronDown size={16} aria-hidden="true" />
+                </button>
+                {yearMenuOpen && (
+                  <div className={report.yearMenu} role="listbox" aria-label="Ethiopian years">
+                    {ethiopianYears.map((year) => {
+                      const value = String(year.ethiopianYear);
+                      const isSelected = value === String(selectedYearValue);
+                      return (
+                        <button
+                          key={year.ethiopianYear}
+                          type="button"
+                          role="option"
+                          aria-selected={isSelected}
+                          className={`${report.yearOption} ${
+                            isSelected ? report.yearOptionSelected : ""
+                          }`}
+                          onClick={() => {
+                            setSelectedEcYear(value);
+                            setYearMenuOpen(false);
+                          }}
+                        >
+                          {year.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                className={report.applyButton}
+                onClick={() => applyEthiopianYear(selectedYearValue)}
+                disabled={!selectedYearValue || loading}
+                aria-label="Apply Ethiopian year"
               >
-                {ethiopianYears.length === 0 && <option value="">No data yet</option>}
-                {ethiopianYears.map((year) => (
-                  <option key={year.ethiopianYear} value={year.ethiopianYear}>
-                    {year.label}
-                  </option>
-                ))}
-              </select>
+                Apply
+              </button>
               {yearLoadError && (
                 <p className={report.rangeText} role="status">
                   Could not load earlier years; showing the current year only.
@@ -738,10 +802,7 @@ function Report() {
         <div className={report.filterControl} ref={customFilterRef}>
           <button
             type="button"
-            onClick={() => {
-              setShowCustomInput((open) => !open);
-              setShowYearInput(false);
-            }}
+            onClick={toggleCustomPicker}
             className={`${report.filterButton} ${
               activeFilter === "custom" ? report.filterButtonActive : ""
             }`}
@@ -770,6 +831,20 @@ function Report() {
                 valueFormat="DD/MM/YYYY"
                 popoverProps={filterDatePopoverProps}
               />
+              <button
+                type="button"
+                className={report.applyButton}
+                onClick={applyCustomFromInputs}
+                disabled={loading}
+                aria-label="Apply custom range"
+              >
+                Apply
+              </button>
+              {customRangeError && (
+                <p id="custom-range-error" className={report.rangeText} role="alert">
+                  {customRangeError}
+                </p>
+              )}
             </div>
           )}
         </div>
