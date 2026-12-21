@@ -10,10 +10,12 @@ import { useMutation } from "../hooks/useMutation";
 import { useDialog } from "../hooks/useDialog";
 import { matchesSearch } from "../utils/search";
 import { getSalePaymentStatus } from "../utils/saleStatus";
-import { centsToNumber, toCents } from "../utils/money";
+import { centsToNumber, formatMoney, toCents } from "../utils/money";
 import { formatDisplayDate } from "../utils/dates";
 import {
     DEFAULT_UNIT,
+    formatLineSubtotal,
+    formatQuantitiesByUnit,
     formatQuantityWithUnit,
     isValidQuantityForUnit,
     quantityStep,
@@ -383,10 +385,10 @@ function Sales(){
                             </div>
                         )}
                         {hasItemError && <p style={{ color: "#b42318", fontSize: "12px" }}>Each item needs a quantity valid for its unit and a valid price</p>}
-                        {hasPaymentError && <p style={{ color: "#b42318", fontSize: "12px" }}>{payment.salePaymentType === "credit" ? `Paid amount cannot exceed the total (${totalSaleAmount})` : `Paid amount must equal total amount (${totalSaleAmount})`}</p>}
+                        {hasPaymentError && <p style={{ color: "#b42318", fontSize: "12px" }}>{payment.salePaymentType === "credit" ? `Paid amount cannot exceed the total (${formatMoney(totalSaleAmount)})` : `Paid amount must equal total amount (${formatMoney(totalSaleAmount)})`}</p>}
                         {hasCustomerError && <p style={{ color: "#b42318", fontSize: "12px" }}>Select a registered customer for credit sales</p>}
                         {saleMutation.error && <p className={styles.errorBanner} role="alert">{saleMutation.error}</p>}
-                        <p className={saleStyle.total}>Total: {totalSaleAmount} birr</p>
+                        <p className={saleStyle.total}>Total: {formatMoney(totalSaleAmount)}</p>
                     </div>
                     <button type="button" className={saleStyle.submit} disabled={isSubmitting || hasStockError || hasItemError || hasPaymentError || hasCustomerError} onClick={submitSale}>{isSubmitting ? "Saving..." : "Save sale"}</button>
                 </div>
@@ -414,7 +416,7 @@ function Sales(){
                             </td>
                             <td className={styles.att}>{item.customerName || "Walk-in"}</td>
                             <td className={styles.att}>{formatDisplayDate(item.saleDate)}{detailsLoadingId === item.saleId ? " (loading...)" : ""}</td>
-                            <td className={styles.att}>{item.saleTotalAmount}</td>
+                            <td className={styles.att}>{formatMoney(item.saleTotalAmount)}</td>
                             <td className={styles.att}>{item.salePaymentType}</td>
                             <td className={styles.att}>{getSalePaymentStatus(item)}</td>
                         </tr>
@@ -437,11 +439,11 @@ function Sales(){
                         <label>Payment method</label>
                         <input value={selectedSales.payment?.[0]?.salePaymentType || ""} disabled/>
                         <label>Sale total</label>
-                        <input value={detailSale?.saleTotalAmount ?? ""} disabled/>
+                        <input value={formatMoney(detailSale?.saleTotalAmount)} disabled/>
                         <label>Payment date(s)</label>
                         <input value={detailPaymentDates.map(formatDisplayDate).join(", ") || "—"} disabled/>
                         <label>Quantity</label>
-                        <input value={(selectedSales.items || []).reduce((sum, item) => sum + Number(item.quantity || 0), 0)} disabled/>
+                        <input value={formatQuantitiesByUnit((selectedSales.items || []).map((item) => ({ quantity: item.quantity, unit: item.productUnit || productFor(item.ProductId)?.productUnit })))} disabled/>
                         <label>Customer name</label>
                         <input value={customers.find(c => String(c.customerId) === String(detailSale?.customerId))?.customerName || "Walk-in"} disabled/>
                         <label>Sale time</label>
@@ -456,8 +458,8 @@ function Sales(){
                                         <p className={saleStyle.productName}>{prod?.productName || `Product #${item.ProductId}`}</p>
                                         <div className={saleStyle.productDetails}>
                                             <span>Qty: {formatQuantityWithUnit(item.quantity, unit)}</span>
-                                            <span>Price: {item.salePrice} birr</span>
-                                            <span>Subtotal: {Number(item.quantity || 0) * Number(item.salePrice || 0)} birr</span>
+                                            <span>Price: {formatMoney(item.salePrice)}</span>
+                                            <span>Subtotal: {formatLineSubtotal(item.salePrice, item.quantity, unit)}</span>
                                         </div>
                                     </div>
                                 );

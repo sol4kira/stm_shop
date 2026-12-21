@@ -6,6 +6,8 @@ import {
   UNIT_NAMES,
   UNIT_OPTIONS,
   describeQuantityWithUnit,
+  formatLineSubtotal,
+  formatQuantitiesByUnit,
   formatQuantityWithUnit,
   isUnit,
   isValidQuantityForUnit,
@@ -13,6 +15,7 @@ import {
   quantityStep,
   quantityToMilli,
   quantityValidationMessage,
+  summarizeQuantitiesByUnit,
   unitName,
 } from "./units.js";
 
@@ -87,4 +90,43 @@ test("lineTotalCents rounds each unit-aware line once, half up", () => {
   assert.equal(lineTotalCents(100, 333), 33);
   assert.equal(lineTotalCents(100, 0), null);
   assert.equal(lineTotalCents(null, 1000), null);
+});
+
+test("summarizeQuantitiesByUnit totals thousandths per unit in unit order", () => {
+  const lines = [
+    { quantity: "0.1", unit: "mt" },
+    { quantity: "2", unit: "ctn" },
+    { quantity: "0.2", unit: "mt" },
+    { quantity: "3", unit: "pec" },
+    { quantity: "1", unit: "kg" },
+    { quantity: "1.5", unit: "pec" },
+  ];
+  assert.deepEqual(summarizeQuantitiesByUnit(lines), [
+    { unit: "ctn", quantity: 2 },
+    { unit: "pec", quantity: 3 },
+    { unit: "mt", quantity: 0.3 },
+  ]);
+  assert.deepEqual(summarizeQuantitiesByUnit([]), []);
+  assert.deepEqual(summarizeQuantitiesByUnit(null), []);
+});
+
+test("formatQuantitiesByUnit renders one labeled total per unit or a dash", () => {
+  assert.equal(
+    formatQuantitiesByUnit([
+      { quantity: "2", unit: "ctn" },
+      { quantity: "1.5", unit: "mt" },
+      { quantity: "0.25", unit: "mt" },
+    ]),
+    "2 ctn, 1.75 mt"
+  );
+  assert.equal(formatQuantitiesByUnit([{ quantity: "bad", unit: "mt" }]), "—");
+  assert.equal(formatQuantitiesByUnit([]), "—");
+});
+
+test("formatLineSubtotal uses half-up cent rounding per line", () => {
+  assert.equal(formatLineSubtotal("10.01", "2.5", "mt"), "25.03 ETB");
+  assert.equal(formatLineSubtotal("10.10", "3", "pec"), "30.30 ETB");
+  assert.equal(formatLineSubtotal("", "3", "pec"), "—");
+  assert.equal(formatLineSubtotal("10", "2.5", "pec"), "—");
+  assert.equal(formatLineSubtotal("10", "0", "mt"), "0.00 ETB");
 });

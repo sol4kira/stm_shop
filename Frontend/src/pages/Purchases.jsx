@@ -8,11 +8,13 @@ import { requestJson } from "../api/request";
 import { useMutation } from "../hooks/useMutation";
 import { useDialog } from "../hooks/useDialog";
 import { matchesSearch } from "../utils/search";
-import { centsToNumber, toCents } from "../utils/money";
+import { centsToNumber, formatMoney, toCents } from "../utils/money";
 import { formatDisplayDate, todayIsoDate } from "../utils/dates";
 import {
   DEFAULT_UNIT,
   UNIT_OPTIONS,
+  formatLineSubtotal,
+  formatQuantitiesByUnit,
   formatQuantityWithUnit,
   isValidQuantityForUnit,
   lineTotalCents,
@@ -187,7 +189,7 @@ function Purchase(){
     const hasDateError = !purchaseDate;
 
     const handleSubmit = async () => {
-        if (isSubmitting || hasItemError || hasPaymentError || hasSupplierError || hasDateError) return;
+        if (formBusy || hasItemError || hasPaymentError || hasSupplierError || hasDateError) return;
         if (validItems.length === 0) { toast.error("Add at least one valid item"); return; }
         const result = await purchaseMutation.run(`${API_URL}/api/purchase`, {
             method: "POST",
@@ -491,12 +493,12 @@ function Purchase(){
                         )}
                         {hasItemError && <p style={{ color: "#b42318", fontSize: "12px" }}>Each item needs a quantity valid for its unit and a valid price</p>}
                         {hasDateError && <p style={{ color: "#b42318", fontSize: "12px" }}>Choose the purchase date</p>}
-                        {hasPaymentError && <p style={{ color: "#b42318", fontSize: "12px" }}>{payment.purchasePaymentType === "credit" ? `Paid amount cannot exceed the total (${totalAmount})` : `Paid amount must equal total amount (${totalAmount})`}</p>}
+                        {hasPaymentError && <p style={{ color: "#b42318", fontSize: "12px" }}>{payment.purchasePaymentType === "credit" ? `Paid amount cannot exceed the total (${formatMoney(totalAmount)})` : `Paid amount must equal total amount (${formatMoney(totalAmount)})`}</p>}
                         {hasSupplierError && <p style={{ color: "#b42318", fontSize: "12px" }}>Select the supplier for this purchase</p>}
                         {purchaseMutation.error && <p className={styles.errorBanner} role="alert">{purchaseMutation.error}</p>}
-                        <p className={purchaseStyle.total}>Total: {totalAmount} birr</p>
+                        <p className={purchaseStyle.total}>Total: {formatMoney(totalAmount)}</p>
                     </div>
-                    <button type="button" className={purchaseStyle.submit} disabled={isSubmitting || hasItemError || hasPaymentError || hasSupplierError || hasDateError} onClick={handleSubmit}>{isSubmitting ? "Saving..." : "Save purchase"}</button>
+                    <button type="button" className={purchaseStyle.submit} disabled={formBusy || hasItemError || hasPaymentError || hasSupplierError || hasDateError} onClick={handleSubmit}>{isSubmitting ? "Saving..." : "Save purchase"}</button>
                 </div>
             </div>}
 
@@ -521,7 +523,7 @@ function Purchase(){
                             </td>
                             <td className={styles.att}>{item.supplierName || "—"}</td>
                             <td className={styles.att}>{formatDisplayDate(item.purchaseDate)}{detailsLoadingId === item.purchaseId ? " (loading...)" : ""}</td>
-                            <td className={styles.att}>{item.purchaseTotalAmount}</td>
+                            <td className={styles.att}>{formatMoney(item.purchaseTotalAmount)}</td>
                             <td className={styles.att}>{item.purchasePaymentType}</td>
                         </tr>
                     ))}
@@ -543,11 +545,11 @@ function Purchase(){
                             <label>Payment method</label>
                             <input value={selectedPurchase.payment?.[0]?.purchasePaymentType || ""} disabled/>
                             <label>Purchase total</label>
-                            <input value={detailPurchase?.purchaseTotalAmount ?? ""} disabled/>
+                            <input value={formatMoney(detailPurchase?.purchaseTotalAmount)} disabled/>
                             <label>Payment date(s)</label>
                             <input value={detailPaymentDates.map(formatDisplayDate).join(", ") || "—"} disabled/>
                             <label>Quantity</label>
-                            <input value={(selectedPurchase.items || []).reduce((sum, item) => sum + Number(item.quantity || 0), 0)} disabled/>
+                            <input value={formatQuantitiesByUnit((selectedPurchase.items || []).map((item) => ({ quantity: item.quantity, unit: item.productUnit || productFor(item.ProductId)?.productUnit })))} disabled/>
                             <label>Supplier name</label>
                             <input value={supplier.find(s => String(s.supplierId) === String(detailPurchase?.supplierId))?.supplierName || "Unknown"} disabled/>
                             <label>Purchase time</label>
@@ -562,8 +564,8 @@ function Purchase(){
                                             <p className={purchaseStyle.productName}>{prod?.productName || `Product #${item.ProductId}`}</p>
                                             <div className={purchaseStyle.productDetails}>
                                                 <span>Qty: {formatQuantityWithUnit(item.quantity, unit)}</span>
-                                                <span>Price: {item.purchasePrice} birr</span>
-                                                <span>Subtotal: {Number(item.quantity || 0) * Number(item.purchasePrice || 0)} birr</span>
+                                                <span>Price: {formatMoney(item.purchasePrice)}</span>
+                                                <span>Subtotal: {formatLineSubtotal(item.purchasePrice, item.quantity, unit)}</span>
                                             </div>
                                         </div>
                                     );

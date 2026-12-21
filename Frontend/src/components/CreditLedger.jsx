@@ -10,7 +10,11 @@ import { useDialog } from "../hooks/useDialog";
 import { centsToNumber, formatMoney, toCents } from "../utils/money";
 import { matchesSearch } from "../utils/search";
 import { formatDisplayDate } from "../utils/dates";
-import { formatQuantityWithUnit } from "../utils/units";
+import {
+  formatLineSubtotal,
+  formatQuantitiesByUnit,
+  formatQuantityWithUnit,
+} from "../utils/units";
 import {
   collectPaymentDates,
   formatPaymentDates,
@@ -323,12 +327,17 @@ function CreditLedger({ config }) {
   const detailPartyName = detailRecord
     ? partyNameFor(detailRecord) || config.unknownPartyLabel
     : "";
-  const detailTotalQuantity = detailItems.reduce(
-    (sum, item) => sum + Number(item.quantity || 0),
-    0
-  );
   const detailProductFor = (productId) =>
     products.find((product) => String(product.productId) === String(productId));
+  const detailQuantitySummary = formatQuantitiesByUnit(
+    detailItems.map((item) => {
+      const productId = item.ProductId ?? item.productId;
+      return {
+        quantity: item.quantity,
+        unit: item.productUnit || detailProductFor(productId)?.productUnit,
+      };
+    })
+  );
 
   return (
     <div>
@@ -593,13 +602,13 @@ function CreditLedger({ config }) {
               />
               <label>{config.detail.totalLabel}</label>
               <input
-                value={detailRecord?.[config.detail.totalKey] ?? ""}
+                value={formatMoney(detailRecord?.[config.detail.totalKey])}
                 disabled
               />
               <label>Payment date(s)</label>
               <input value={formatPaymentDates(detailPaymentDates)} disabled />
               <label>Quantity</label>
-              <input value={detailTotalQuantity} disabled />
+              <input value={detailQuantitySummary} disabled />
               <label>{config.detail.partyLabel}</label>
               <input value={detailPartyName} disabled />
               <label>{config.detail.timeLabel}</label>
@@ -611,8 +620,6 @@ function CreditLedger({ config }) {
                   const product = detailProductFor(productId);
                   const unit = item.productUnit || product?.productUnit;
                   const price = item[config.detail.itemPriceKey];
-                  const subtotal =
-                    Number(item.quantity || 0) * Number(price || 0);
                   return (
                     <div
                       key={`${productId}-${index}`}
@@ -626,7 +633,10 @@ function CreditLedger({ config }) {
                           Qty: {formatQuantityWithUnit(item.quantity, unit)}
                         </span>
                         <span>Price: {formatMoney(price)}</span>
-                        <span>Subtotal: {formatMoney(subtotal)}</span>
+                        <span>
+                          Subtotal:{" "}
+                          {formatLineSubtotal(price, item.quantity, unit)}
+                        </span>
                       </div>
                     </div>
                   );

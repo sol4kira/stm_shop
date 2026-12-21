@@ -1,4 +1,4 @@
-import { formatQuantity, MAX_AMOUNT_CENTS } from "./money.js";
+import { formatMoney, formatQuantity, MAX_AMOUNT_CENTS, toCents } from "./money.js";
 
 // Mirrors Backend/Src/Utils/units.js: each product has one fixed unit.
 // Carton and piece are countable (whole numbers); meter accepts up to three
@@ -118,4 +118,39 @@ export function formatQuantityWithUnit(value, unit) {
 export function describeQuantityWithUnit(value, unit) {
   const quantity = formatQuantity(value);
   return isUnit(unit) ? `${quantity} ${unitName(unit)}` : quantity;
+}
+
+// Detail views summarize stock per unit in integer thousandths, because
+// cartons, pieces, and meters cannot be added into one meaningful number.
+export function summarizeQuantitiesByUnit(lines) {
+  const totals = new Map();
+  for (const line of lines || []) {
+    const unit = line?.unit;
+    if (!isUnit(unit)) continue;
+    const milli = quantityToMilli(line.quantity, unit);
+    if (milli === null) continue;
+    totals.set(unit, (totals.get(unit) || 0) + milli);
+  }
+  return UNIT_CODES.filter((unit) => totals.has(unit)).map((unit) => ({
+    unit,
+    quantity: totals.get(unit) / 1000,
+  }));
+}
+
+export function formatQuantitiesByUnit(lines) {
+  const summary = summarizeQuantitiesByUnit(lines);
+  if (summary.length === 0) return "—";
+  return summary
+    .map(({ quantity, unit }) => formatQuantityWithUnit(quantity, unit))
+    .join(", ");
+}
+
+// Detail lines show the same half-up, per-line rounded total the backend saves.
+export function formatLineSubtotal(price, quantity, unit) {
+  const priceCents = toCents(price);
+  const quantityMilli = quantityToMilli(quantity, unit);
+  if (priceCents === null || quantityMilli === null) return "—";
+  const cents =
+    quantityMilli === 0 ? 0 : lineTotalCents(priceCents, quantityMilli);
+  return cents === null ? "—" : formatMoney(cents / 100);
 }
