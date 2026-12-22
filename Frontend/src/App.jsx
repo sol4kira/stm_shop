@@ -12,6 +12,7 @@ import Report from "./pages/Report";
 import CustomerCredits from "./pages/CustomerCredits";
 import SupplierCredits from "./pages/SupplierCredits";
 import Credits from "./pages/Credits";
+import Settings from "./pages/Settings";
 import Login, { AuthLoading } from "./pages/Login";
 import { AuthProvider } from "./context/AuthContext";
 import {
@@ -319,6 +320,14 @@ function App() {
               element={
                 <OwnerRoute role={role}>
                   <Report />
+                </OwnerRoute>
+              }
+            />
+            <Route
+              path="/Settings"
+              element={
+                <OwnerRoute role={role}>
+                  <Settings />
                 </OwnerRoute>
               }
             />
