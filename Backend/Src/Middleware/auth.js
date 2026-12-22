@@ -29,6 +29,16 @@ function createRequireAuth({ getSession: getSessionFn = getSession } = {}) {
 
 const requireAuth = createRequireAuth();
 
+function requireRole(...allowedRoles) {
+  return function authorizeRole(req, res, next) {
+    const role = req.session && req.session.role;
+    if (!role || !allowedRoles.includes(role)) {
+      return res.status(403).json({ message: 'Forbidden' });
+    }
+    return next();
+  };
+}
+
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 // Requires the per-session CSRF token on every state-changing request, and
@@ -52,6 +62,7 @@ function requireCsrf(req, res, next) {
 module.exports = {
   requireAuth,
   createRequireAuth,
+  requireRole,
   requireCsrf,
   timingSafeEqualStrings,
   SESSION_COOKIE,

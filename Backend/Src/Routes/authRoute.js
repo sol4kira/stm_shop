@@ -87,7 +87,7 @@ function createAuthRouter({
 
     try {
       const [rows] = await db.query(
-        'SELECT shopkeeperId, username, passwordHash FROM shopkeeper WHERE username = ? LIMIT 1',
+        'SELECT shopkeeperId, username, passwordHash, role FROM shopkeeper WHERE username = ? LIMIT 1',
         [trimmedUsername]
       );
       const user = rows[0];
@@ -141,6 +141,7 @@ function createAuthRouter({
         message: 'Signed in',
         shopkeeperId: user.shopkeeperId,
         username: user.username,
+        role: user.role,
         csrfToken,
       });
     } catch (error) {
@@ -153,6 +154,7 @@ function createAuthRouter({
     res.json({
       shopkeeperId: req.shopkeeperId,
       username: req.session.username,
+      role: req.session.role,
       csrfToken: req.session.csrfToken,
     });
   });

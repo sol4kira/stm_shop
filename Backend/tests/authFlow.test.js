@@ -7,10 +7,26 @@ const argon2 = require('argon2');
 process.env.NODE_ENV = 'test';
 
 const { createAuthRouter } = require('../Src/Routes/authRoute.js');
-const { requireCsrf, createRequireAuth } = require('../Src/Middleware/auth.js');
+const {
+  requireCsrf,
+  requireRole,
+  createRequireAuth,
+} = require('../Src/Middleware/auth.js');
 const { listen, request, close, getCookie } = require('./helpers/requestServer.js');
 
 const TEST_PASSWORD = 'correct horse battery staple';
+
+async function createSalesSession(server) {
+  const login = await request(server, {
+    method: 'POST',
+    path: '/api/auth/login',
+    body: { username: 'sales1', password: TEST_PASSWORD },
+  });
+  return {
+    login,
+    cookie: getCookie(login.headers['set-cookie'], 'stm_sid'),
+  };
+}
 
 async function createHarness({ now } = {}) {
   const passwordHash = await argon2.hash(TEST_PASSWORD, {
@@ -20,7 +36,8 @@ async function createHarness({ now } = {}) {
     parallelism: 1,
   });
   const users = new Map([
-    ['keeper', { shopkeeperId: 1, username: 'keeper', passwordHash }],
+    ['keeper', { shopkeeperId: 1, username: 'keeper', passwordHash, role: 'owner' }],
+    ['sales1', { shopkeeperId: 2, username: 'sales1', passwordHash, role: 'sales' }],
   ]);
   const db = {
     async query(sql, params) {
@@ -36,10 +53,12 @@ async function createHarness({ now } = {}) {
   const sessionStore = {
     sessions,
     async createSession(token, shopkeeperId, csrfToken) {
+      const owner = [...users.values()].find((u) => u.shopkeeperId === shopkeeperId);
       sessions.set(token, {
         shopkeeperId,
         csrfToken,
-        username: 'keeper',
+        username: owner?.username || 'keeper',
+        role: owner?.role || 'owner',
       });
     },
     async getSession(token) {
@@ -68,6 +87,7 @@ async function createHarness({ now } = {}) {
   );
   app.post('/api/test-write', (req, res) => res.json({ ok: true }));
   app.get('/api/test-read', (req, res) => res.json({ ok: true }));
+  app.get('/api/test-owner', requireRole('owner'), (req, res) => res.json({ ok: true }));
 
   const server = await listen(app);
   return { server, sessions };
@@ -124,6 +144,7 @@ test('session lifecycle: cookie, csrf, protected write, and server-enforced lock
     });
     assert.equal(login.status, 200);
     assert.equal(login.body.username, 'keeper');
+    assert.equal(login.body.role, 'owner');
     assert.match(login.body.csrfToken, /^[a-f0-9]{64}$/);
 
     const cookie = getCookie(login.headers['set-cookie'], 'stm_sid');
@@ -137,11 +158,44 @@ test('session lifecycle: cookie, csrf, protected write, and server-enforced lock
     const me = await request(server, { path: '/api/auth/me', headers: { cookie } });
     assert.equal(me.status, 200);
     assert.equal(me.body.username, 'keeper');
+    assert.equal(me.body.role, 'owner');
     assert.equal(me.body.csrfToken, login.body.csrfToken);
     assert.equal(me.headers['cache-control'], 'no-store');
 
     const read = await request(server, { path: '/api/test-read', headers: { cookie } });
     assert.equal(read.status, 200);
+
+    const ownerOnly = await request(server, {
+      path: '/api/test-owner',
+      headers: { cookie },
+    });
+    assert.equal(ownerOnly.status, 200);
+
+    const sales = await createSalesSession(server);
+    assert.equal(sales.login.body.role, 'sales');
+    const salesMe = await request(server, {
+      path: '/api/auth/me',
+      headers: { cookie: sales.cookie },
+    });
+    assert.equal(salesMe.status, 200);
+    assert.equal(salesMe.body.role, 'sales');
+    const salesOwnerOnly = await request(server, {
+      path: '/api/test-owner',
+      headers: { cookie: sales.cookie },
+    });
+    assert.equal(salesOwnerOnly.status, 403);
+    assert.equal(salesOwnerOnly.body.message, 'Forbidden');
+    const salesLogout = await request(server, {
+      method: 'POST',
+      path: '/api/auth/logout',
+      headers: {
+        cookie: sales.cookie,
+        'x-csrf-token': sales.login.body.csrfToken,
+        'content-type': 'application/json',
+      },
+      body: {},
+    });
+    assert.equal(salesLogout.status, 200);
 
     const writeNoToken = await request(server, {
       method: 'POST',

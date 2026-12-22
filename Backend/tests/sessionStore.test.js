@@ -45,7 +45,7 @@ test('getSession queries by hashed token and returns null without a token', asyn
   const dbMock = {
     async query(sql, params) {
       calls.push({ sql, params });
-      return [[{ shopkeeperId: 7, username: 'keeper', csrfToken: 'c'.repeat(64) }]];
+      return [[{ shopkeeperId: 7, username: 'keeper', role: 'sales', csrfToken: 'c'.repeat(64) }]];
     },
   };
   const store = loadSessionStore(dbMock);
@@ -56,6 +56,8 @@ test('getSession queries by hashed token and returns null without a token', asyn
   const token = 'd'.repeat(64);
   const session = await store.getSession(token);
   assert.equal(session.shopkeeperId, 7);
+  assert.equal(session.role, 'sales');
+  assert.match(calls[0].sql, /k\.role/);
   assert.ok(calls[0].sql.includes('createdAt >'));
   assert.equal(calls[0].params[0], crypto.createHash('sha256').update(token).digest('hex'));
 });

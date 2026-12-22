@@ -24,7 +24,7 @@ async function createSession(token, shopkeeperId, csrfToken) {
 async function getSession(token) {
   if (!token || typeof token !== 'string') return null;
   const [rows] = await db.query(
-    `SELECT s.tokenHash, s.shopkeeperId, s.csrfToken, s.createdAt, k.username
+    `SELECT s.tokenHash, s.shopkeeperId, s.csrfToken, s.createdAt, k.username, k.role
        FROM session s
        JOIN shopkeeper k ON k.shopkeeperId = s.shopkeeperId
       WHERE s.tokenHash = ?
