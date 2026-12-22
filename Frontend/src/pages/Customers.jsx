@@ -87,6 +87,8 @@ function Customers() {
         matchesSearch(searchTerm, [
           item.customerName,
           item.customerPhoneNumber,
+          item.customerTin,
+          item.customerCompany,
           item.customerId,
         ])
       )
@@ -236,7 +238,7 @@ function Customers() {
         <div className={styles.searchField}>
           <input
             type="text"
-            placeholder="Search name, phone, ID..."
+            placeholder="Search name, phone, TIN, company, ID..."
             className={styles.search}
             value={searchTerm}
             aria-label="Search customers"
@@ -277,6 +279,8 @@ function Customers() {
             <tr>
               <th className={styles.names}>Name</th>
               <th className={styles.names}>Phone Number</th>
+              <th className={styles.names}>TIN</th>
+              <th className={styles.names}>Company represented</th>
             </tr>
           </thead>
           <tbody className={styles.body}>
@@ -296,6 +300,8 @@ function Customers() {
                   {isArchived(item) && <span className={styles.badge}>Archived</span>}
                 </td>
                 <td className={styles.att}>{item.customerPhoneNumber}</td>
+                <td className={styles.att}>{item.customerTin}</td>
+                <td className={styles.att}>{item.customerCompany}</td>
               </tr>
             ))}
           </tbody>
