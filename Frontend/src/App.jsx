@@ -13,6 +13,7 @@ import CustomerCredits from "./pages/CustomerCredits";
 import SupplierCredits from "./pages/SupplierCredits";
 import Credits from "./pages/Credits";
 import Login, { AuthLoading } from "./pages/Login";
+import { AuthProvider } from "./context/AuthContext";
 import {
   Routes,
   Route,
@@ -31,6 +32,15 @@ import styles from "./App.module.css";
 const SIDEBAR_STORAGE_KEY = "stm.sidebarCollapsed";
 const LOGIN_PATH = "/login";
 const HOME_PATH = "/Dashboard";
+
+// Legacy sessions without a role default to the full owner interface.
+function resolveRole(user) {
+  return user?.role === "sales" ? "sales" : "owner";
+}
+
+function OwnerRoute({ role, children }) {
+  return role === "owner" ? children : <Navigate replace to={HOME_PATH} />;
+}
 
 function readInitialCollapsed() {
   try {
@@ -215,6 +225,7 @@ function App() {
   }, [authState.status, location.pathname, navigate]);
 
   const sidebarIsCollapsed = isMobile ? false : sidebarCollapsed;
+  const role = resolveRole(authState.user);
   const handleNavigate = () => {
     if (mobileNavOpen) {
       setMobileNavOpen(false);
@@ -230,61 +241,92 @@ function App() {
   }
 
   return (
-    <div
-      className={styles.shell}
-      data-collapsed={sidebarIsCollapsed ? "true" : "false"}
-    >
-      <SideBar
-        collapsed={sidebarIsCollapsed}
-        onToggle={toggleSidebar}
-        mobileOpen={mobileDrawerOpen}
-        onCloseMobile={() => closeMobileNav(true)}
-        onNavigate={handleNavigate}
-        onLock={handleLock}
-      />
-
-      <header className={styles.mobileHeader}>
-        <button
-          ref={menuButtonRef}
-          type="button"
-          className={styles.mobileMenuButton}
-          onClick={() => setMobileNavOpen(true)}
-          aria-label="Open navigation"
-          aria-expanded={mobileDrawerOpen}
-          aria-controls="app-sidebar"
-        >
-          <MenuIcon size={22} strokeWidth={1.8} aria-hidden="true" />
-        </button>
-        <span className={styles.mobileBrand}>STM Shop</span>
-      </header>
-
-      {mobileDrawerOpen && (
-        <button
-          type="button"
-          className={styles.backdrop}
-          onClick={() => closeMobileNav(true)}
-          aria-label="Close navigation"
-          tabIndex={-1}
+    <AuthProvider user={authState.user}>
+      <div
+        className={styles.shell}
+        data-collapsed={sidebarIsCollapsed ? "true" : "false"}
+      >
+        <SideBar
+          role={role}
+          collapsed={sidebarIsCollapsed}
+          onToggle={toggleSidebar}
+          mobileOpen={mobileDrawerOpen}
+          onCloseMobile={() => closeMobileNav(true)}
+          onNavigate={handleNavigate}
+          onLock={handleLock}
         />
-      )}
 
-      <main className={styles.main}>
-        <Routes>
-          <Route path="/" element={<Navigate replace to="/Dashboard" />} />
-          <Route path="/Dashboard" element={<Dashboard />} />
-          <Route path="/Purchases" element={<Purchases />} />
-          <Route path="/Products" element={<Products />} />
-          <Route path="/Sales" element={<Sales />} />
-          <Route path="/Customers" element={<Customers />} />
-          <Route path="/Suppliers" element={<Suppliers />} />
-          <Route path="/Credits" element={<Credits />} />
-          <Route path="/credits/customer" element={<CustomerCredits />} />
-          <Route path="/credits/supplier" element={<SupplierCredits />} />
-          <Route path="/Report" element={<Report />} />
-          <Route path="*" element={<Navigate replace to={HOME_PATH} />} />
-        </Routes>
-      </main>
-    </div>
+        <header className={styles.mobileHeader}>
+          <button
+            ref={menuButtonRef}
+            type="button"
+            className={styles.mobileMenuButton}
+            onClick={() => setMobileNavOpen(true)}
+            aria-label="Open navigation"
+            aria-expanded={mobileDrawerOpen}
+            aria-controls="app-sidebar"
+          >
+            <MenuIcon size={22} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+          <span className={styles.mobileBrand}>STM Shop</span>
+        </header>
+
+        {mobileDrawerOpen && (
+          <button
+            type="button"
+            className={styles.backdrop}
+            onClick={() => closeMobileNav(true)}
+            aria-label="Close navigation"
+            tabIndex={-1}
+          />
+        )}
+
+        <main className={styles.main}>
+          <Routes>
+            <Route path="/" element={<Navigate replace to="/Dashboard" />} />
+            <Route path="/Dashboard" element={<Dashboard />} />
+            <Route
+              path="/Purchases"
+              element={
+                <OwnerRoute role={role}>
+                  <Purchases />
+                </OwnerRoute>
+              }
+            />
+            <Route path="/Products" element={<Products />} />
+            <Route path="/Sales" element={<Sales />} />
+            <Route path="/Customers" element={<Customers />} />
+            <Route
+              path="/Suppliers"
+              element={
+                <OwnerRoute role={role}>
+                  <Suppliers />
+                </OwnerRoute>
+              }
+            />
+            <Route path="/Credits" element={<Credits />} />
+            <Route path="/credits/customer" element={<CustomerCredits />} />
+            <Route
+              path="/credits/supplier"
+              element={
+                <OwnerRoute role={role}>
+                  <SupplierCredits />
+                </OwnerRoute>
+              }
+            />
+            <Route
+              path="/Report"
+              element={
+                <OwnerRoute role={role}>
+                  <Report />
+                </OwnerRoute>
+              }
+            />
+            <Route path="*" element={<Navigate replace to={HOME_PATH} />} />
+          </Routes>
+        </main>
+      </div>
+    </AuthProvider>
   );
 }
 

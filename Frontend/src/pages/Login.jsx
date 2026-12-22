@@ -70,6 +70,7 @@ function Login({ onAuthenticated }) {
       onAuthenticated({
         shopkeeperId: data.shopkeeperId,
         username: data.username,
+        role: data.role,
         csrfToken: data.csrfToken,
       });
     } catch (err) {

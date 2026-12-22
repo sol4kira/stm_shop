@@ -13,39 +13,27 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Receipt,
+  Settings as SettingsIcon,
   ShoppingCart,
   Truck,
   Users,
   X,
 } from "lucide-react";
+import { getNavGroups } from "../utils/navigation";
 import styles from "./sideBar.module.css";
 
-const PRIMARY_ITEMS = [
-  { to: "/Dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { to: "/Products", label: "Products", icon: Package },
-  { to: "/Purchases", label: "Purchases", icon: ShoppingCart },
-  { to: "/Sales", label: "Sales", icon: BadgeDollarSign },
-];
-
-const CONTACT_ITEMS = [
-  { to: "/Customers", label: "Customers", icon: Users },
-  { to: "/Suppliers", label: "Suppliers", icon: Truck },
-];
-
-const CREDIT_ITEMS = [
-  { to: "/credits/customer", label: "Customer Credits", icon: HandCoins },
-  { to: "/credits/supplier", label: "Supplier Credits", icon: Receipt },
-];
-
-const SECONDARY_ITEMS = [
-  { to: "/Report", label: "Reports", icon: BarChart3 },
-];
-
-const NAV_GROUPS = [
-  { id: "operations", label: "Operations", items: PRIMARY_ITEMS },
-  { id: "contacts", label: "Contacts & credit", items: CONTACT_ITEMS, hasCredits: true },
-  { id: "insights", label: "Insights", items: SECONDARY_ITEMS },
-];
+const ICONS = {
+  dashboard: LayoutDashboard,
+  products: Package,
+  purchases: ShoppingCart,
+  sales: BadgeDollarSign,
+  customers: Users,
+  suppliers: Truck,
+  customerCredits: HandCoins,
+  supplierCredits: Receipt,
+  report: BarChart3,
+  settings: SettingsIcon,
+};
 
 const ICON_PROPS = { size: 20, strokeWidth: 1.75, "aria-hidden": true };
 
@@ -78,7 +66,7 @@ function SidebarTooltip({ enabled, label, children }) {
 }
 
 function NavItemLink({ item, collapsed, onNavigate }) {
-  const Icon = item.icon;
+  const Icon = ICONS[item.iconKey] || LayoutDashboard;
   const link = (
     <NavLink
       to={item.to}
@@ -109,6 +97,7 @@ function NavItemLink({ item, collapsed, onNavigate }) {
 }
 
 function SideBar({
+  role = "owner",
   collapsed = false,
   onToggle,
   mobileOpen = false,
@@ -116,6 +105,7 @@ function SideBar({
   onNavigate,
   onLock,
 }) {
+  const navGroups = getNavGroups(role);
   const [locking, setLocking] = useState(false);
   const { pathname, key: locationKey } = useLocation();
   const routeKey = `${locationKey}:${pathname}`;
@@ -171,8 +161,10 @@ function SideBar({
     }
   };
 
-  const renderCredits = () =>
-    collapsed ? (
+  const renderCredits = (creditItems) => {
+    const creditLabel =
+      creditItems.length > 1 ? "Credits — Customer & Supplier" : "Credits";
+    return collapsed ? (
       <Menu
         opened={creditMenuOpen}
         onChange={setCreditMenuOpen}
@@ -181,10 +173,7 @@ function SideBar({
         withinPortal
         unstyled
       >
-        <SidebarTooltip
-          enabled={!creditMenuOpen}
-          label="Credits — Customer & Supplier"
-        >
+        <SidebarTooltip enabled={!creditMenuOpen} label={creditLabel}>
           <Menu.Target>
             <button
               type="button"
@@ -207,8 +196,8 @@ function SideBar({
             Credits
           </div>
           <div className={styles.flyoutList} role="presentation">
-            {CREDIT_ITEMS.map((item) => {
-              const Icon = item.icon;
+            {creditItems.map((item) => {
+              const Icon = ICONS[item.iconKey] || HandCoins;
               const active = isCreditItemActive(item.to);
               const itemClass = active
                 ? `${styles.flyoutLink} ${styles.flyoutLinkActive}`
@@ -257,8 +246,8 @@ function SideBar({
 
         {openCredit && (
           <div id="credit-links" className={styles.subMenu}>
-            {CREDIT_ITEMS.map((item) => {
-              const Icon = item.icon;
+            {creditItems.map((item) => {
+              const Icon = ICONS[item.iconKey] || HandCoins;
 
               return (
                 <NavLink
@@ -279,6 +268,7 @@ function SideBar({
         )}
       </>
     );
+  };
 
   return (
     <aside
@@ -315,7 +305,7 @@ function SideBar({
       </div>
 
       <nav className={styles.nav} aria-label="Main navigation">
-        {NAV_GROUPS.map((group) => (
+        {navGroups.map((group) => (
           <div
             key={group.id}
             className={styles.navGroup}
@@ -338,7 +328,7 @@ function SideBar({
               />
             ))}
 
-            {group.hasCredits && renderCredits()}
+            {group.hasCredits && renderCredits(group.creditItems || [])}
           </div>
         ))}
       </nav>
