@@ -47,8 +47,12 @@ export function saleExceedsStock(item, product, unit) {
 // Returns stock left (in thousandths of the product's unit) after the entered
 // quantity, clamped at zero, or null when quantity or stock is not valid.
 export function remainingStockMilli(productQuantity, quantity, unit) {
-  if (productQuantity === null || productQuantity === undefined) return null;
-  const stockMilli = quantityToMilli(productQuantity, unit);
+  const stockValue =
+    typeof productQuantity === "string" ? productQuantity.trim() : productQuantity;
+  if (stockValue === null || stockValue === undefined || stockValue === "") {
+    return null;
+  }
+  const stockMilli = quantityToMilli(Number(stockValue), unit);
   const quantityMilli = quantityToMilli(quantity, unit);
   if (stockMilli === null || quantityMilli === null || quantityMilli <= 0) {
     return null;

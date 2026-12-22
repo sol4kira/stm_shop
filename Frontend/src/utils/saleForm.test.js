@@ -64,6 +64,8 @@ test("remainingStockMilli leaves stock after the entered quantity and clamps at 
   assert.equal(remainingStockMilli(10, "3", "pec"), 7000);
   assert.equal(remainingStockMilli("10", "10", "pec"), 0);
   assert.equal(remainingStockMilli(10, "11", "pec"), 0);
+  assert.equal(remainingStockMilli("22.000", "1", "ctn"), 21000);
+  assert.equal(remainingStockMilli("6.000", "1", "pec"), 5000);
   assert.equal(remainingStockMilli("2.500", "1.25", "mt"), 1250);
   assert.equal(remainingStockMilli(10, "", "pec"), null);
   assert.equal(remainingStockMilli(10, "0", "pec"), null);
@@ -77,6 +79,7 @@ test("formatRemainingStock renders stock left with the unit abbreviation", () =>
   assert.equal(formatRemainingStock(10, "3", "pec"), "7 pcs");
   assert.equal(formatRemainingStock(10, "10", "pec"), "0 pcs");
   assert.equal(formatRemainingStock(10, "11", "pec"), "0 pcs");
+  assert.equal(formatRemainingStock("22.000", "1", "ctn"), "21 ctn");
   assert.equal(formatRemainingStock("2.5", "1.25", "mt"), "1.25 mt");
   assert.equal(formatRemainingStock(10, "", "pec"), "—");
   assert.equal(formatRemainingStock(10, "0", "pec"), "—");
