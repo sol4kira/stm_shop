@@ -23,14 +23,14 @@ test("defines the three fixed product units with full names", () => {
   assert.deepEqual([...UNIT_CODES], ["ctn", "pec", "mt"]);
   assert.equal(DEFAULT_UNIT, "pec");
   assert.equal(UNIT_NAMES.ctn, "carton");
-  assert.equal(unitName("pec"), "piece");
+  assert.equal(unitName("pec"), "pcs");
   assert.equal(unitName("mt"), "meter");
   assert.equal(unitName("kg"), "");
   assert.equal(isUnit("ctn"), true);
   assert.equal(isUnit("kg"), false);
   assert.deepEqual(
     UNIT_OPTIONS.map((option) => option.label),
-    ["Carton (ctn)", "Piece (pec)", "Meter (mt)"]
+    ["Carton (ctn)", "Pcs (pec)", "Meter (mt)"]
   );
 });
 
@@ -67,10 +67,10 @@ test("validation messages explain the decimal rule per unit", () => {
 });
 
 test("quantity display pairs the abbreviation with a full-name description", () => {
-  assert.equal(formatQuantityWithUnit("200", "pec"), "200 pec");
+  assert.equal(formatQuantityWithUnit("200", "pec"), "200 pcs");
   assert.equal(formatQuantityWithUnit("2.5", "mt"), "2.5 mt");
   assert.equal(formatQuantityWithUnit(5, undefined), "5");
-  assert.equal(describeQuantityWithUnit("200", "pec"), "200 piece");
+  assert.equal(describeQuantityWithUnit("200", "pec"), "200 pcs");
   assert.equal(describeQuantityWithUnit("2.5", "mt"), "2.5 meter");
 });
 

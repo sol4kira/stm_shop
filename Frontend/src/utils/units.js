@@ -1,21 +1,28 @@
 import { formatMoney, formatQuantity, MAX_AMOUNT_CENTS, toCents } from "./money.js";
 
 // Mirrors Backend/Src/Utils/units.js: each product has one fixed unit.
-// Carton and piece are countable (whole numbers); meter accepts up to three
+// Carton and pcs are countable (whole numbers); meter accepts up to three
 // decimals. Validation rejects bad values instead of rounding them.
 export const UNIT_CODES = Object.freeze(["ctn", "pec", "mt"]);
 
 export const UNIT_NAMES = Object.freeze({
   ctn: "carton",
-  pec: "piece",
+  pec: "pcs",
   mt: "meter",
+});
+
+// Display abbreviations keep the storage code "pec" while users see "pcs".
+export const UNIT_ABBREVIATIONS = Object.freeze({
+  ctn: "ctn",
+  pec: "pcs",
+  mt: "mt",
 });
 
 export const DEFAULT_UNIT = "pec";
 
 export const UNIT_OPTIONS = Object.freeze([
   { code: "ctn", label: "Carton (ctn)" },
-  { code: "pec", label: "Piece (pec)" },
+  { code: "pec", label: "Pcs (pec)" },
   { code: "mt", label: "Meter (mt)" },
 ]);
 
@@ -112,7 +119,7 @@ export function lineTotalCents(priceCents, quantityMilli) {
 
 export function formatQuantityWithUnit(value, unit) {
   const quantity = formatQuantity(value);
-  return isUnit(unit) ? `${quantity} ${unit}` : quantity;
+  return isUnit(unit) ? `${quantity} ${UNIT_ABBREVIATIONS[unit]}` : quantity;
 }
 
 export function describeQuantityWithUnit(value, unit) {
