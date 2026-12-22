@@ -34,6 +34,35 @@ export function formatPaymentDates(dates = []) {
   return unique.map((value) => formatDisplayDate(value)).join(", ");
 }
 
+// Sums each party's remaining open credit across all rows. Only positive
+// amounts count; rounding to cents in the accumulator keeps sums like
+// 0.1 + 0.2 equal to 0.3.
+export function buildOutstandingByParty(credits, partyIdKey, creditAmountKey) {
+  const totals = new Map();
+  for (const item of credits || []) {
+    const rawId = item?.[partyIdKey];
+    if (rawId === null || rawId === undefined || rawId === "") continue;
+    const amount = Number(item?.[creditAmountKey] ?? 0);
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    const key = String(rawId);
+    totals.set(key, Math.round(((totals.get(key) || 0) + amount) * 100) / 100);
+  }
+  return totals;
+}
+
+export function filterCreditsByParty(credits, partyIdKey, partyId) {
+  if (partyId === null || partyId === undefined || String(partyId) === "") {
+    return credits || [];
+  }
+  const target = String(partyId);
+  return (credits || []).filter(
+    (item) =>
+      item?.[partyIdKey] !== null &&
+      item?.[partyIdKey] !== undefined &&
+      String(item[partyIdKey]) === target
+  );
+}
+
 export function sortCreditRows(rows, sortBy) {
   return [...rows].sort((a, b) => {
     if (sortBy === "name") {

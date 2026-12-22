@@ -6,6 +6,8 @@ const config = {
   partyEndpoint: "/api/customer",
   partyIdKey: "customerId",
   partyNameKey: "customerName",
+  partyTinKey: "customerTin",
+  partyCompanyKey: "customerCompany",
   creditIdKey: "saleCreditId",
   creditAmountKey: "saleCreditAmount",
   originalKey: "saleCreditOriginalAmount",

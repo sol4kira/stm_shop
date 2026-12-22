@@ -509,6 +509,21 @@
     font-size: 13px;
 }
 
+.filterBanner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    border: 1px solid #e6d5b8;
+    border-radius: 10px;
+    background: #fdf7ec;
+    color: #3d2f1f;
+    font-size: 13px;
+}
+
 .rowButton {
     display: inline-flex;
     align-items: center;

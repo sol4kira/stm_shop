@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  buildOutstandingByParty,
   collectPaymentDates,
+  filterCreditsByParty,
   formatPaymentDates,
   readCreditAmounts,
   sortCreditRows,
@@ -97,4 +99,46 @@ test("sortCreditRows sorts newest payment first, unpaid rows next by record, and
     sortCreditRows(rows, "name").map((row) => row.partyName),
     ["Amy", "Bob", "Cara", "Dan", "Zed"]
   );
+});
+
+test("buildOutstandingByParty sums positive credit per party and ignores gaps", () => {
+  const map = buildOutstandingByParty(
+    [
+      { customerId: 7, saleCreditAmount: 8000 },
+      { customerId: 7, saleCreditAmount: 2000 },
+      { customerId: 8, saleCreditAmount: 0 },
+      { customerId: 9, saleCreditAmount: -50 },
+      { customerId: null, saleCreditAmount: 500 },
+      { saleCreditAmount: 100 },
+      { customerId: 10, saleCreditAmount: "12.5" },
+    ],
+    "customerId",
+    "saleCreditAmount"
+  );
+
+  assert.equal(map.get("7"), 10000);
+  assert.equal(map.get("8"), undefined);
+  assert.equal(map.get("9"), undefined);
+  assert.equal(map.get("null"), undefined);
+  assert.equal(map.has("undefined"), false);
+  assert.equal(map.get("10"), 12.5);
+});
+
+test("filterCreditsByParty keeps matching rows and passes everything through without a filter", () => {
+  const credits = [
+    { customerId: 7, saleCreditId: 1 },
+    { customerId: 8, saleCreditId: 2 },
+    { customerId: "7", saleCreditId: 3 },
+  ];
+
+  assert.deepEqual(
+    filterCreditsByParty(credits, "customerId", 7).map((row) => row.saleCreditId),
+    [1, 3]
+  );
+  assert.deepEqual(
+    filterCreditsByParty(credits, "customerId", "8").map((row) => row.saleCreditId),
+    [2]
+  );
+  assert.equal(filterCreditsByParty(credits, "customerId", ""), credits);
+  assert.equal(filterCreditsByParty(credits, "customerId", null), credits);
 });

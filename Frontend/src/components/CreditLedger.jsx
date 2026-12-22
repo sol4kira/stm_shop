@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import styles from "../pages/product.module.css";
 import saleStyle from "../pages/sales.module.css";
 import { FaTimes } from "react-icons/fa";
@@ -16,7 +17,9 @@ import {
   formatQuantityWithUnit,
 } from "../utils/units";
 import {
+  buildOutstandingByParty,
   collectPaymentDates,
+  filterCreditsByParty,
   formatPaymentDates,
   readCreditAmounts,
   sortCreditRows,
@@ -25,15 +28,20 @@ import toast from "react-hot-toast";
 
 const SEARCH_FIELDS = [
   "partyName",
+  "partyTin",
+  "partyCompany",
   "initialAmount",
   "paid",
   "remaining",
+  "outstandingDebt",
   "paymentDate",
   "paymentDateLabel",
   "recordId",
 ];
 
 function CreditLedger({ config }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const partyFilterId = searchParams.get("partyId") || "";
   const [credit, setCredit] = useState([]);
   const [parties, setParties] = useState([]);
   const [products, setProducts] = useState([]);
@@ -278,38 +286,80 @@ function CreditLedger({ config }) {
     );
   };
 
+  const outstandingByParty = useMemo(
+    () =>
+      buildOutstandingByParty(credit, config.partyIdKey, config.creditAmountKey),
+    [credit, config.partyIdKey, config.creditAmountKey]
+  );
+
   const sortedCredit = useMemo(() => {
-    const rows = credit
-      .map((item) => {
-        const amounts = readCreditAmounts(config, item);
-        const partyName = partyNameFor(item);
-        const paymentDate = item.lastPaymentDate || "";
-        const recordId = item[config.recordIdKey];
-        return {
-          item,
+    const entries = credit.map((item) => {
+      const amounts = readCreditAmounts(config, item);
+      const partyName = partyNameFor(item);
+      const party = parties.find(
+        (candidate) =>
+          String(candidate[config.partyIdKey]) === String(item?.[config.partyIdKey])
+      );
+      const partyId = item[config.partyIdKey];
+      const partyTin = party?.[config.partyTinKey] || "";
+      const partyCompany = party?.[config.partyCompanyKey] || "";
+      const outstandingDebt = outstandingByParty.get(String(partyId)) || 0;
+      const paymentDate = item.lastPaymentDate || "";
+      const recordId = item[config.recordIdKey];
+      return {
+        item,
+        partyId,
+        partyName,
+        partyTin,
+        partyCompany,
+        ...amounts,
+        outstandingDebt,
+        paymentDate,
+        recordId,
+        searchFields: {
           partyName,
-          ...amounts,
+          partyTin,
+          partyCompany,
+          initialAmount: amounts.initialAmount,
+          paid: amounts.paid,
+          remaining: amounts.remaining,
+          outstandingDebt,
           paymentDate,
+          paymentDateLabel: paymentDate ? formatDisplayDate(paymentDate) : "",
           recordId,
-          searchFields: {
-            partyName,
-            initialAmount: amounts.initialAmount,
-            paid: amounts.paid,
-            remaining: amounts.remaining,
-            paymentDate,
-            paymentDateLabel: paymentDate ? formatDisplayDate(paymentDate) : "",
-            recordId,
-          },
-        };
-      })
-      .filter((entry) =>
+        },
+      };
+    });
+    const rows = filterCreditsByParty(entries, "partyId", partyFilterId).filter(
+      (entry) =>
         matchesSearch(
           searchTerm,
           SEARCH_FIELDS.map((key) => entry.searchFields[key])
         )
-      );
+    );
     return sortCreditRows(rows, filteredBy);
-  }, [credit, config, filteredBy, partyNameFor, searchTerm]);
+  }, [
+    credit,
+    config,
+    filteredBy,
+    outstandingByParty,
+    parties,
+    partyFilterId,
+    partyNameFor,
+    searchTerm,
+  ]);
+
+  const filterParty = partyFilterId
+    ? parties.find(
+        (candidate) => String(candidate[config.partyIdKey]) === String(partyFilterId)
+      )
+    : null;
+  const filterPartyName = filterParty?.[config.partyNameKey] || "";
+  const clearPartyFilter = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete("partyId");
+    setSearchParams(next, { replace: true });
+  };
 
   const selectedAmounts = selectedCredit
     ? readCreditAmounts(config, selectedCredit)
@@ -396,14 +446,33 @@ function CreditLedger({ config }) {
         </p>
       )}
 
+      {partyFilterId && (
+        <div className={styles.filterBanner}>
+          <span>
+            Showing open credits for{" "}
+            <strong>{filterPartyName || "Unknown"}</strong>
+          </span>
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={clearPartyFilter}
+          >
+            Clear filter
+          </button>
+        </div>
+      )}
+
       <div className={styles.tableWrap}>
       <table className={styles.table}>
         <thead className={styles.header}>
           <tr>
             <th className={styles.names}>{config.partyColumnLabel}</th>
+            <th className={styles.names}>TIN</th>
+            <th className={styles.names}>Company represented</th>
             <th className={styles.names}>Initial Amount</th>
             <th className={styles.names}>Paid</th>
             <th className={styles.names}>Remaining</th>
+            <th className={styles.names}>Outstanding debt</th>
             <th className={styles.names}>Payment date</th>
             <th className={styles.names}>{config.recordColumnLabel}</th>
             <th className={styles.names}>Action</th>
@@ -411,7 +480,18 @@ function CreditLedger({ config }) {
         </thead>
         <tbody className={styles.body}>
           {sortedCredit.map(
-            ({ item, partyName, initialAmount, paid, remaining, paymentDate, recordId }) => {
+            ({
+              item,
+              partyName,
+              partyTin,
+              partyCompany,
+              initialAmount,
+              paid,
+              remaining,
+              outstandingDebt,
+              paymentDate,
+              recordId,
+            }) => {
               const creditId = item[config.creditIdKey];
               const isLoadingHistory = historyLoadingId === creditId;
               return (
@@ -425,9 +505,12 @@ function CreditLedger({ config }) {
                       {partyName || config.unknownPartyLabel}
                     </button>
                   </td>
+                  <td className={styles.att}>{partyTin || "—"}</td>
+                  <td className={styles.att}>{partyCompany || "—"}</td>
                   <td className={styles.att}>{formatMoney(initialAmount)}</td>
                   <td className={styles.att}>{formatMoney(paid)}</td>
                   <td className={styles.att}>{formatMoney(remaining)}</td>
+                  <td className={styles.att}>{formatMoney(outstandingDebt)}</td>
                   <td className={styles.att}>
                     {formatDisplayDate(paymentDate)}
                     {isLoadingHistory ? " (loading...)" : ""}
@@ -462,6 +545,9 @@ function CreditLedger({ config }) {
 
       {!loading && loaded && credit.length === 0 && (
         <p className={styles.emptyState}>{config.emptyMessage}</p>
+      )}
+      {!loading && loaded && credit.length > 0 && sortedCredit.length === 0 && (
+        <p className={styles.emptyState}>No credits match your filters.</p>
       )}
       {!loaded && !loading && (
         <p className={styles.emptyState}>{config.initialMessage}</p>
