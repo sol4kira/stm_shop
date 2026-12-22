@@ -17,6 +17,7 @@ import styles from "./dashboard.module.css";
 import { API_URL, apiFetch } from "../../client";
 import { formatEthiopianDate } from "../utils/ethiopianYears";
 import { formatMoney, formatQuantity } from "../utils/money";
+import { useAuth } from "../context/AuthContext";
 
 const DASHBOARD_ROW_LIMIT = 5;
 const REQUEST_TIMEOUT_MS = 15000;
@@ -128,6 +129,8 @@ function Panel({
 }
 
 function Dashboard() {
+  const { role } = useAuth();
+  const isOwner = role === "owner";
   const [data, setData] = useState({
     lowStock: null,
     customerCredit: null,
@@ -142,6 +145,18 @@ function Dashboard() {
   const inFlightRef = useRef(false);
   const abortRef = useRef(null);
   const navigate = useNavigate();
+
+  const activeSections = useMemo(
+    () =>
+      isOwner
+        ? SECTIONS
+        : SECTIONS.filter(
+            (section) =>
+              section.key !== "supplierCredit" &&
+              section.key !== "totalPurchase"
+          ),
+    [isOwner]
+  );
 
   useEffect(() => {
     return () => {
@@ -159,7 +174,7 @@ function Dashboard() {
     try {
       // allSettled: one broken endpoint must not black out the other four.
       const results = await Promise.allSettled(
-        SECTIONS.map((section) => fetchJson(section.url, controller.signal))
+        activeSections.map((section) => fetchJson(section.url, controller.signal))
       );
       if (controller.signal.aborted) return;
 
@@ -167,7 +182,7 @@ function Dashboard() {
       const nextErrors = {};
 
       results.forEach((result, index) => {
-        const { key } = SECTIONS[index];
+        const { key } = activeSections[index];
         if (result.status === "rejected") {
           nextErrors[key] = result.reason?.message || "Request failed";
           return;
@@ -203,10 +218,12 @@ function Dashboard() {
       setLoading(false);
       inFlightRef.current = false;
     }
-  }, []);
+  }, [activeSections]);
 
   const hasLoaded = Object.values(data).some((value) => value !== null);
-  const failedSections = SECTIONS.filter((section) => errors[section.key]).map((section) => section.label);
+  const failedSections = activeSections
+    .filter((section) => errors[section.key])
+    .map((section) => section.label);
   const ethiopianDate = formatEthiopianDate(today);
 
   const lowStock = useMemo(() => sortByQuantity(data.lowStock || []), [data.lowStock]);
@@ -308,27 +325,29 @@ function Dashboard() {
             </span>
           </button>
 
-          <button
-            type="button"
-            className={styles.totalCard}
-            onClick={() => navigate("/Purchases")}
-            aria-label="Open the Purchases page"
-          >
-            <span className={styles.cardLabel}>
-              <ShoppingCart size={16} strokeWidth={1.8} aria-hidden="true" />
-              Today's purchases
-            </span>
-            <span className={styles.cardValue}>
-              {data.totalPurchase === null ? "—" : formatMoney(data.totalPurchase)}
-            </span>
-            <span className={styles.cardFoot}>
-              <span className={styles.cardMeta}>{summaryMeta("totalPurchase", "Purchases recorded today")}</span>
-              <span className={styles.cardLink}>
-                Open purchases
-                <ChevronRight size={16} aria-hidden="true" />
+          {isOwner && (
+            <button
+              type="button"
+              className={styles.totalCard}
+              onClick={() => navigate("/Purchases")}
+              aria-label="Open the Purchases page"
+            >
+              <span className={styles.cardLabel}>
+                <ShoppingCart size={16} strokeWidth={1.8} aria-hidden="true" />
+                Today's purchases
               </span>
-            </span>
-          </button>
+              <span className={styles.cardValue}>
+                {data.totalPurchase === null ? "—" : formatMoney(data.totalPurchase)}
+              </span>
+              <span className={styles.cardFoot}>
+                <span className={styles.cardMeta}>{summaryMeta("totalPurchase", "Purchases recorded today")}</span>
+                <span className={styles.cardLink}>
+                  Open purchases
+                  <ChevronRight size={16} aria-hidden="true" />
+                </span>
+              </span>
+            </button>
+          )}
 
         </div>
 
@@ -351,7 +370,7 @@ function Dashboard() {
                   <th scope="col">Product</th>
                   <th scope="col">Type</th>
                   <th scope="col" className={styles.num}>Qty</th>
-                  <th scope="col" className={styles.num}>Buying</th>
+                  {isOwner && <th scope="col" className={styles.num}>Buying</th>}
                   <th scope="col" className={styles.num}>Selling</th>
                 </tr>
               </thead>
@@ -370,7 +389,9 @@ function Dashboard() {
                           formatQuantity(item.productQuantity)
                         )}
                       </td>
-                      <td className={styles.num}>{formatMoney(item.productPurchasingPrice)}</td>
+                      {isOwner && (
+                        <td className={styles.num}>{formatMoney(item.productPurchasingPrice)}</td>
+                      )}
                       <td className={styles.num}>{formatMoney(item.productSellingPrice)}</td>
                     </tr>
                   );
@@ -424,48 +445,50 @@ function Dashboard() {
             </div>
           </Panel>
 
-          <Panel
-            icon={Truck}
-            title="Outstanding supplier credits"
-            total={supplierCredit.length}
-            loaded={data.supplierCredit !== null}
-            loading={loading}
-            error={Boolean(errors.supplierCredit)}
-            emptyMessage="No outstanding supplier credits."
-            unit="credit"
-            viewAllTo="/credits/supplier"
-          >
-            <div className={styles.tableWrap}>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th scope="col">Supplier</th>
-                    <th scope="col">Purchase</th>
-                    <th scope="col" className={styles.num}>Outstanding</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {supplierCredit.slice(0, DASHBOARD_ROW_LIMIT).map((item) => (
-                    <tr key={item.purchaseCreditId ?? item.purchaseId}>
-                      <td>
-                        <span className={styles.partyName}>{item.supplierName}</span>
-                      </td>
-                      <td>
-                        {item.purchaseId != null ? (
-                          <Link className={styles.rowLink} to="/credits/supplier">
-                            Purchase #{item.purchaseId}
-                          </Link>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td className={styles.num}>{formatMoney(item.purchaseCreditAmount)}</td>
+          {isOwner && (
+            <Panel
+              icon={Truck}
+              title="Outstanding supplier credits"
+              total={supplierCredit.length}
+              loaded={data.supplierCredit !== null}
+              loading={loading}
+              error={Boolean(errors.supplierCredit)}
+              emptyMessage="No outstanding supplier credits."
+              unit="credit"
+              viewAllTo="/credits/supplier"
+            >
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <thead>
+                    <tr>
+                      <th scope="col">Supplier</th>
+                      <th scope="col">Purchase</th>
+                      <th scope="col" className={styles.num}>Outstanding</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Panel>
+                  </thead>
+                  <tbody>
+                    {supplierCredit.slice(0, DASHBOARD_ROW_LIMIT).map((item) => (
+                      <tr key={item.purchaseCreditId ?? item.purchaseId}>
+                        <td>
+                          <span className={styles.partyName}>{item.supplierName}</span>
+                        </td>
+                        <td>
+                          {item.purchaseId != null ? (
+                            <Link className={styles.rowLink} to="/credits/supplier">
+                              Purchase #{item.purchaseId}
+                            </Link>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td className={styles.num}>{formatMoney(item.purchaseCreditAmount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Panel>
+          )}
         </div>
       </div>
     </div>
