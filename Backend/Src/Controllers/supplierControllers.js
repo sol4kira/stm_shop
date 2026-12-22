@@ -2,11 +2,27 @@ const db = require('../Config/db');
 const { serverError } = require('../Utils/http.js');
 const { normalizeText, normalizePhone } = require('../Utils/validate.js');
 
+function readOptionalText(value, maxLength) {
+    if (value === undefined || value === null) return '';
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    return trimmed.length <= maxLength ? trimmed : null;
+}
+
 function readSupplierBody(body) {
     const supplierName = normalizeText(body?.supplierName, 120);
     const supplierPhoneNumber = normalizePhone(body?.supplierPhoneNumber);
-    if (!supplierName || !supplierPhoneNumber) return null;
-    return { supplierName, supplierPhoneNumber };
+    const supplierTin = readOptionalText(body?.supplierTin, 64);
+    const supplierCompany = readOptionalText(body?.supplierCompany, 120);
+    if (
+        !supplierName ||
+        !supplierPhoneNumber ||
+        supplierTin === null ||
+        supplierCompany === null
+    ) {
+        return null;
+    }
+    return { supplierName, supplierPhoneNumber, supplierTin, supplierCompany };
 }
 
 function wantsArchived(req) {
@@ -69,8 +85,8 @@ const createSupplier = async(req,res)=>{
         }
 
         const [result] = await db.query(
-            'INSERT INTO supplier (supplierName, supplierPhoneNumber) VALUES (?, ?)',
-            [fields.supplierName, fields.supplierPhoneNumber]
+            'INSERT INTO supplier (supplierName, supplierPhoneNumber, supplierTin, supplierCompany) VALUES (?, ?, ?, ?)',
+            [fields.supplierName, fields.supplierPhoneNumber, fields.supplierTin, fields.supplierCompany]
         );
         res.status(201).json({message:'Supplier added', supplierId: result.insertId, supplier_id: result.insertId});
     }catch(error){
@@ -87,8 +103,8 @@ const updateSupplier = async(req,res)=>{
             return res.status(400).json({message:'A supplier name and a valid phone number are required'});
         }
         const [result] = await db.query(
-            'UPDATE supplier SET supplierName = ?, supplierPhoneNumber = ? WHERE supplierId = ? AND isActive = 1',
-            [fields.supplierName, fields.supplierPhoneNumber, id]
+            'UPDATE supplier SET supplierName = ?, supplierPhoneNumber = ?, supplierTin = ?, supplierCompany = ? WHERE supplierId = ? AND isActive = 1',
+            [fields.supplierName, fields.supplierPhoneNumber, fields.supplierTin, fields.supplierCompany, id]
         );
 
         if(result.affectedRows === 0){

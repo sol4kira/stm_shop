@@ -82,8 +82,11 @@ test('createCustomer ignores a client id, normalizes the phone, and returns the 
   assert.equal(res.statusCode, 201);
   assert.equal(res.body.customerId, 12);
   assert.equal(calls.length, 1);
-  assert.match(calls[0].sql, /INSERT INTO customer\s*\(\s*customerName\s*,\s*customerPhoneNumber\s*\)/i);
-  assert.deepEqual(calls[0].params, ['Abebe Kebede', '0912345678']);
+  assert.match(
+    calls[0].sql,
+    /INSERT INTO customer\s*\(\s*customerName\s*,\s*customerPhoneNumber\s*,\s*customerTin\s*,\s*customerCompany\s*\)/i
+  );
+  assert.deepEqual(calls[0].params, ['Abebe Kebede', '0912345678', '', '']);
   assert.ok(!String(res.body.message).includes('result.insertId'));
 });
 
@@ -106,6 +109,130 @@ test('createCustomer rejects missing names and invalid phones before querying', 
     assert.equal(res.statusCode, 400);
   }
   assert.equal(queries, 0);
+});
+
+test('customer create and update persist optional TIN and company represented', async () => {
+  const calls = [];
+  const { createCustomer, updateCustomer } = loadController('customerControllers', {
+    query: async (sql, params) => {
+      calls.push({ sql, params });
+      return /INSERT/i.test(sql) ? [{ insertId: 5 }] : [{ affectedRows: 1 }];
+    },
+  });
+
+  const created = makeRes();
+  await createCustomer(
+    {
+      body: {
+        customerName: 'Dawit',
+        customerPhoneNumber: '0912345678',
+        customerTin: '  0012345678 ',
+        customerCompany: '  Bole Trading PLC ',
+      },
+    },
+    created
+  );
+  assert.equal(created.statusCode, 201);
+  assert.deepEqual(calls[0].params, ['Dawit', '0912345678', '0012345678', 'Bole Trading PLC']);
+
+  const updated = makeRes();
+  await updateCustomer(
+    {
+      params: { id: '5' },
+      body: {
+        customerName: 'Dawit',
+        customerPhoneNumber: '0912345678',
+        customerTin: '999',
+        customerCompany: 'New Co',
+      },
+    },
+    updated
+  );
+  assert.equal(updated.statusCode, 200);
+  assert.match(calls[1].sql, /customerTin\s*=\s*\?/i);
+  assert.match(calls[1].sql, /customerCompany\s*=\s*\?/i);
+  assert.deepEqual(calls[1].params, ['Dawit', '0912345678', '999', 'New Co', '5']);
+});
+
+test('customer create rejects non-string or over-long TIN and company fields', async () => {
+  let queries = 0;
+  const { createCustomer, updateCustomer } = loadController('customerControllers', {
+    query: async () => {
+      queries += 1;
+      return [{ insertId: 1 }];
+    },
+  });
+
+  for (const extra of [
+    { customerTin: 123 },
+    { customerTin: 'x'.repeat(65) },
+    { customerCompany: 42 },
+    { customerCompany: 'x'.repeat(121) },
+  ]) {
+    const body = { customerName: 'Dawit', customerPhoneNumber: '0912345678', ...extra };
+    const res = makeRes();
+    await createCustomer({ body }, res);
+    assert.equal(res.statusCode, 400, JSON.stringify(extra));
+
+    const update = makeRes();
+    await updateCustomer({ params: { id: '5' }, body }, update);
+    assert.equal(update.statusCode, 400, JSON.stringify(extra));
+  }
+  assert.equal(queries, 0);
+});
+
+test('supplier create and update persist optional TIN and company represented', async () => {
+  const calls = [];
+  const { createSupplier, updateSupplier } = loadController('supplierControllers', {
+    query: async (sql, params) => {
+      calls.push({ sql, params });
+      return /INSERT/i.test(sql) ? [{ insertId: 6 }] : [{ affectedRows: 1 }];
+    },
+  });
+
+  const created = makeRes();
+  await createSupplier(
+    {
+      body: {
+        supplierName: 'Bole Wholesale',
+        supplierPhoneNumber: '0712345678',
+        supplierTin: '  T-123 ',
+        supplierCompany: '  Bole Group ',
+      },
+    },
+    created
+  );
+  assert.equal(created.statusCode, 201);
+  assert.match(calls[0].sql, /supplierTin/i);
+  assert.match(calls[0].sql, /supplierCompany/i);
+  assert.deepEqual(calls[0].params, ['Bole Wholesale', '0712345678', 'T-123', 'Bole Group']);
+
+  const updated = makeRes();
+  await updateSupplier(
+    {
+      params: { id: '6' },
+      body: {
+        supplierName: 'Bole Wholesale',
+        supplierPhoneNumber: '0712345678',
+        supplierTin: 'T-456',
+        supplierCompany: 'Other Co',
+      },
+    },
+    updated
+  );
+  assert.equal(updated.statusCode, 200);
+  assert.deepEqual(calls[1].params, ['Bole Wholesale', '0712345678', 'T-456', 'Other Co', '6']);
+
+  for (const extra of [
+    { supplierTin: 7 },
+    { supplierTin: 'x'.repeat(65) },
+    { supplierCompany: 'x'.repeat(121) },
+  ]) {
+    const body = { supplierName: 'Bole', supplierPhoneNumber: '0712345678', ...extra };
+    const res = makeRes();
+    await createSupplier({ body }, res);
+    assert.equal(res.statusCode, 400, JSON.stringify(extra));
+  }
 });
 
 test('updateCustomer validates input and reports the right missing-entity message', async () => {
@@ -133,7 +260,7 @@ test('updateCustomer validates input and reports the right missing-entity messag
   assert.equal(missing.statusCode, 404);
   assert.equal(missing.body.message, 'Customer not found');
   assert.match(calls[0].sql, /AND isActive = 1/i);
-  assert.deepEqual(calls[0].params, ['Abebe', '0912345678', '3']);
+  assert.deepEqual(calls[0].params, ['Abebe', '0912345678', '', '', '3']);
 });
 
 test('deleteCustomer archives instead of deleting and restoreCustomer reactivates', async () => {
@@ -174,7 +301,7 @@ test('supplier create normalizes the phone and uses the server id', async () => 
 
   assert.equal(res.statusCode, 201);
   assert.equal(res.body.supplierId, 21);
-  assert.deepEqual(calls[0].params, ['Bole Wholesale', '0712345678']);
+  assert.deepEqual(calls[0].params, ['Bole Wholesale', '0712345678', '', '']);
 });
 
 test('supplier update validates input and archives via UPDATE', async () => {
@@ -204,7 +331,7 @@ test('supplier update validates input and archives via UPDATE', async () => {
   );
   assert.equal(ok.statusCode, 200);
   assert.match(calls[0].sql, /AND isActive = 1/i);
-  assert.deepEqual(calls[0].params, ['Bole', '0912345678', '2']);
+  assert.deepEqual(calls[0].params, ['Bole', '0912345678', '', '', '2']);
 
   const archived = makeRes();
   await deleteSupplier({ params: { id: '2' } }, archived);

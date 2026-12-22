@@ -2,11 +2,27 @@ const db = require('../Config/db.js');
 const { serverError } = require('../Utils/http.js');
 const { normalizeText, normalizePhone } = require('../Utils/validate.js');
 
+function readOptionalText(value, maxLength) {
+    if (value === undefined || value === null) return '';
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    return trimmed.length <= maxLength ? trimmed : null;
+}
+
 function readCustomerBody(body) {
     const customerName = normalizeText(body?.customerName, 120);
     const customerPhoneNumber = normalizePhone(body?.customerPhoneNumber);
-    if (!customerName || !customerPhoneNumber) return null;
-    return { customerName, customerPhoneNumber };
+    const customerTin = readOptionalText(body?.customerTin, 64);
+    const customerCompany = readOptionalText(body?.customerCompany, 120);
+    if (
+        !customerName ||
+        !customerPhoneNumber ||
+        customerTin === null ||
+        customerCompany === null
+    ) {
+        return null;
+    }
+    return { customerName, customerPhoneNumber, customerTin, customerCompany };
 }
 
 function wantsArchived(req) {
@@ -69,8 +85,8 @@ const createCustomer = async(req,res)=>{
         }
 
         const [result] = await db.query(
-            'INSERT INTO customer (customerName, customerPhoneNumber) VALUES (?, ?)',
-            [fields.customerName, fields.customerPhoneNumber]
+            'INSERT INTO customer (customerName, customerPhoneNumber, customerTin, customerCompany) VALUES (?, ?, ?, ?)',
+            [fields.customerName, fields.customerPhoneNumber, fields.customerTin, fields.customerCompany]
         );
         res.status(201).json({message:'Customer added', customerId: result.insertId});
     }catch(error){
@@ -91,8 +107,8 @@ const updateCustomer = async(req,res)=>{
             return res.status(400).json({message:'A customer name and a valid phone number are required'});
         }
         const [result] = await db.query(
-            'UPDATE customer SET customerName = ?, customerPhoneNumber = ? WHERE customerId = ? AND isActive = 1',
-            [fields.customerName, fields.customerPhoneNumber, id]
+            'UPDATE customer SET customerName = ?, customerPhoneNumber = ?, customerTin = ?, customerCompany = ? WHERE customerId = ? AND isActive = 1',
+            [fields.customerName, fields.customerPhoneNumber, fields.customerTin, fields.customerCompany, id]
         );
 
         if(result.affectedRows === 0){

@@ -109,6 +109,25 @@ const getSaleCreditByCustomerId = async(req, res)=>{
     }
 };
 
+// Sum of unpaid customer credit; 0 when the customer has no open credits.
+const getCustomerOutstandingDebt = async (req, res) => {
+    const { customerId } = req.params;
+    try {
+        const [rows] = await db.query(
+            `SELECT COALESCE(SUM(saleCreditAmount), 0) AS outstandingDebt
+               FROM sale_credit
+              WHERE customerId = ? AND saleCreditAmount > 0`,
+            [customerId]
+        );
+        res.status(200).json({
+            customerId: Number(customerId),
+            outstandingDebt: toMoney(rows[0]?.outstandingDebt) ?? 0,
+        });
+    } catch (error) {
+        return serverError(res, error, 'saleCreditControllers');
+    }
+};
+
 const getSaleCreditPayments = async(req, res) => {
     const {creditId} = req.params;
     try {
@@ -317,5 +336,5 @@ const getCustomerCreditsReportDetails = async (req,res) =>{
 }
 
 module.exports = {
-    getSaleCredit,getSaleCreditById,getSaleCreditByCustomerId,createSaleCreditPayment,getSaleCreditPayments,getDashboardCustomerCredit,getCustomerCreditsReportDetails,getCustomerCreditReportSummary
+    getSaleCredit,getSaleCreditById,getSaleCreditByCustomerId,getCustomerOutstandingDebt,createSaleCreditPayment,getSaleCreditPayments,getDashboardCustomerCredit,getCustomerCreditsReportDetails,getCustomerCreditReportSummary
 };
