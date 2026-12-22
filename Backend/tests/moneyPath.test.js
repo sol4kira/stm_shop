@@ -49,6 +49,8 @@ function makeConnection(kind, options = {}) {
         return [[{ productId: Number(params[0]), productUnit: units[params[0]] || 'pec' }]];
       }
       if (/FOR UPDATE/i.test(sql)) return [[]];
+      if (/FROM shop_setting/i.test(sql)) return [[{ settingValue: '50000.00' }]];
+      if (/SUM\(saleCreditAmount\)/i.test(sql)) return [[{ outstandingDebt: '0.00' }]];
       if (new RegExp(`^INSERT INTO ${kind}\\s*\\(`).test(sql)) return [{ insertId: 55 }];
       if (new RegExp(`^INSERT INTO ${kind}_item`).test(sql)) return [{ insertId: 1 }];
       if (sql.includes('UPDATE product') && sql.includes('productQuantity')) {

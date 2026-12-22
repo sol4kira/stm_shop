@@ -12,6 +12,7 @@ const {
     quantityMilliToAmount,
     lineTotalCents,
 } = require('../Utils/units.js');
+const { getMaxCustomerDebt } = require('../Utils/settings.js');
 
 // Converts a stored DECIMAL amount to a JSON number without introducing float
 // error in the conversion.
@@ -144,6 +145,26 @@ const createSale = async(req,res)=>{
 
         // Credit is derived on the server: never trust a client-supplied amount.
         const creditCents = paymentType === 'credit' ? totalCents - paidCents : 0;
+
+        // A customer already over the shop's debt limit cannot take on more
+        // credit, even with a partial down payment. Cash/mobile sales and
+        // fully-paid credit sales are never blocked.
+        if (creditCents > 0 && customerKey > 0) {
+            const maxCustomerDebt = await getMaxCustomerDebt(connection);
+            const [debtRows] = await connection.query(
+                `SELECT COALESCE(SUM(saleCreditAmount), 0) AS outstandingDebt
+                   FROM sale_credit
+                  WHERE customerId = ? AND saleCreditAmount > 0`,
+                [customerKey]
+            );
+            const outstandingDebt = Number(debtRows?.[0]?.outstandingDebt) || 0;
+            if (outstandingDebt > maxCustomerDebt) {
+                await connection.rollback();
+                return res.status(409).json({
+                    message: 'Customer outstanding debt exceeds the limit. Collect a payment first.',
+                });
+            }
+        }
 
         const [saleResult] = await connection.query(
             'INSERT INTO sale (saleTotalAmount,customerId,requestId) VALUES (?,?,?)',
