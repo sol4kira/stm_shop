@@ -16,7 +16,8 @@ const purchaseRoute = require('./Routes/purchaseRoute.js');
 const purchaseCreditRoute = require('./Routes/purchaseCreditRouter.js');
 const saleCreditRoute = require('./Routes/saleCreditRouter.js');
 const reportRoute = require('./Routes/reportRoute.js');
-const { requireAuth, requireCsrf } = require('./Middleware/auth.js');
+const settingsRoute = require('./Routes/settingsRoute.js');
+const { requireAuth, requireCsrf, requireRole } = require('./Middleware/auth.js');
 const { validateEnv } = require('./Config/env.js');
 const defaultDb = require('./Config/db.js');
 
@@ -125,14 +126,21 @@ function createApp({ writeRateLimit = DEFAULT_WRITE_RATE_LIMIT, db = defaultDb }
   // Every remaining API route requires a valid session and CSRF token on writes.
   app.use('/api', requireAuth, requireCsrf);
 
-  app.use('/api/products', productRoute);
-  app.use('/api/supplier', suppliersRoute);
-  app.use('/api/customer', customerRoute);
+  // Owner-only modules are blocked for sales accounts at the API boundary;
+  // products and customers stay readable for sales but are owner-write-only.
+  const ownerOnly = requireRole('owner');
+  const ownerOnlyWrites = (req, res, next) =>
+    SAFE_METHODS.has((req.method || 'GET').toUpperCase()) ? next() : ownerOnly(req, res, next);
+
+  app.use('/api/products', ownerOnlyWrites, productRoute);
+  app.use('/api/supplier', ownerOnly, suppliersRoute);
+  app.use('/api/customer', ownerOnlyWrites, customerRoute);
   app.use('/api/sales', saleRoute);
-  app.use('/api/purchase', purchaseRoute);
-  app.use('/api/purchase-credit', purchaseCreditRoute);
+  app.use('/api/purchase', ownerOnly, purchaseRoute);
+  app.use('/api/purchase-credit', ownerOnly, purchaseCreditRoute);
   app.use('/api/sale-credit', saleCreditRoute);
-  app.use('/api/reports', reportRoute);
+  app.use('/api/reports', ownerOnly, reportRoute);
+  app.use('/api/settings', settingsRoute);
 
   app.use('/api', (req, res) => {
     res.status(404).json({ message: 'Not found' });

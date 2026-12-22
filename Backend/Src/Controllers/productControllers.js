@@ -72,6 +72,17 @@ function withUnitLock(row) {
     return { ...row, unitLocked: Boolean(row.unitLocked) };
 }
 
+// Sales staff may read products but must never receive cost prices. Only the
+// sales role is stripped so owner and internal/unit-test calls are unchanged.
+function stripPurchasePriceForSales(req, rows) {
+    if (req.session?.role !== 'sales') return rows;
+    return rows.map((row) => {
+        const copy = { ...row };
+        delete copy.productPurchasingPrice;
+        return copy;
+    });
+}
+
 //GET all
 const getAllProducts = async(req, res)=>{
     try{
@@ -79,7 +90,7 @@ const getAllProducts = async(req, res)=>{
             ? `${PRODUCT_SELECT} ORDER BY p.productId ASC`
             : `${PRODUCT_SELECT} WHERE p.isActive = 1 ORDER BY p.productId ASC`;
         const [rows] = await db.query(sql);
-        res.status(200).json(rows.map(withUnitLock));
+        res.status(200).json(stripPurchasePriceForSales(req, rows.map(withUnitLock)));
     }
     catch(error) {
         return serverError(res, error, 'productControllers');
@@ -97,7 +108,7 @@ const getProductById = async (req,res)=>{
         if(rows.length === 0){
             return res.status(404).json({message:'Product not found'});
         }
-        res.status(200).json(withUnitLock(rows[0]));
+        res.status(200).json(stripPurchasePriceForSales(req, [withUnitLock(rows[0])])[0]);
     }
     catch(error) {
         return serverError(res, error, 'productControllers');
@@ -291,7 +302,7 @@ const getLowStockProducts = async (req, res) => {
             WHERE productQuantity < 10 AND isActive = 1
             ORDER BY productQuantity ASC`
         );
-        res.status(200).json(products);
+        res.status(200).json(stripPurchasePriceForSales(req, products));
     }
     catch (error) {
         return serverError(res, error, 'productControllers');

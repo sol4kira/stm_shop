@@ -312,6 +312,54 @@ test('deleteProduct archives and restoreProduct reactivates without deleting row
   assert.match(calls[3].sql, /productUnit/i);
 });
 
+test('sales product reads strip productPurchasingPrice while owner reads keep it', async () => {
+  const rows = [
+    {
+      productId: 1,
+      productName: 'Notebook',
+      productPurchasingPrice: 10.5,
+      productSellingPrice: 15,
+      productQuantity: 5,
+      productUnit: 'pec',
+      unitLocked: 0,
+    },
+  ];
+  const { getAllProducts, getProductById, getLowStockProducts } = loadController({
+    async query() {
+      return [rows];
+    },
+  });
+
+  const ownerList = makeRes();
+  await getAllProducts({ query: {}, session: { role: 'owner' } }, ownerList);
+  assert.equal(ownerList.body[0].productPurchasingPrice, 10.5);
+
+  const salesList = makeRes();
+  await getAllProducts({ query: {}, session: { role: 'sales' } }, salesList);
+  assert.equal(salesList.statusCode, 200);
+  assert.equal(salesList.body[0].productPurchasingPrice, undefined);
+  assert.ok(!('productPurchasingPrice' in salesList.body[0]));
+  assert.equal(salesList.body[0].productSellingPrice, 15);
+  assert.equal(salesList.body[0].unitLocked, false);
+
+  const salesOne = makeRes();
+  await getProductById({ params: { id: '1' }, session: { role: 'sales' } }, salesOne);
+  assert.equal(salesOne.statusCode, 200);
+  assert.ok(!('productPurchasingPrice' in salesOne.body));
+
+  const ownerOne = makeRes();
+  await getProductById({ params: { id: '1' }, session: { role: 'owner' } }, ownerOne);
+  assert.equal(ownerOne.body.productPurchasingPrice, 10.5);
+
+  const salesLow = makeRes();
+  await getLowStockProducts({ query: {}, session: { role: 'sales' } }, salesLow);
+  assert.ok(!('productPurchasingPrice' in salesLow.body[0]));
+
+  const ownerLow = makeRes();
+  await getLowStockProducts({ query: {}, session: { role: 'owner' } }, ownerLow);
+  assert.equal(ownerLow.body[0].productPurchasingPrice, 10.5);
+});
+
 test('getAllProducts can include archived rows when asked', async () => {
   const calls = [];
   const { getAllProducts } = loadController({
