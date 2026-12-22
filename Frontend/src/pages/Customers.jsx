@@ -1,22 +1,32 @@
 ﻿import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import styles from "./product.module.css";
 import { FaTimes } from "react-icons/fa";
 import { Plus, RefreshCw } from "lucide-react";
 import { API_URL } from "../../client";
 import { requestJson } from "../api/request";
+import { useAuth } from "../context/AuthContext";
 import { useMutation } from "../hooks/useMutation";
 import { useDialog } from "../hooks/useDialog";
 import { matchesSearch } from "../utils/search";
 import { buildRestoreRequest } from "../utils/restoreRequest";
 import toast from "react-hot-toast";
 
-const EMPTY_FORM = { customerName: "", customerPhoneNumber: "" };
+const EMPTY_FORM = {
+  customerName: "",
+  customerPhoneNumber: "",
+  customerTin: "",
+  customerCompany: "",
+};
 
 function isArchived(item) {
   return item?.isActive !== undefined && Number(item.isActive) === 0;
 }
 
 function Customers() {
+  const navigate = useNavigate();
+  const { role } = useAuth();
+  const canManage = role === "owner";
   const [customer, setCustomer] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [sortBy, setSortBy] = useState("name");
@@ -189,18 +199,20 @@ function Customers() {
           <h1 className={styles.title}>Customers</h1>
         </div>
         <div className={styles.topActions}>
-          <button
-            type="button"
-            className={styles.addButton}
-            onClick={() => {
-              formMutation.reset();
-              setNewCustomer(EMPTY_FORM);
-              setShowAddModel(true);
-            }}
-          >
-            <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
-            <span>Add customer</span>
-          </button>
+          {canManage && (
+            <button
+              type="button"
+              className={styles.addButton}
+              onClick={() => {
+                formMutation.reset();
+                setNewCustomer(EMPTY_FORM);
+                setShowAddModel(true);
+              }}
+            >
+              <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
+              <span>Add customer</span>
+            </button>
+          )}
           <button
             type="button"
             className={styles.iconButton}
@@ -342,6 +354,29 @@ function Customers() {
               }
             />
 
+            <label htmlFor="new-customer-tin">TIN</label>
+            <input
+              id="new-customer-tin"
+              maxLength={64}
+              value={newCustomer.customerTin}
+              onChange={(event) =>
+                setNewCustomer({ ...newCustomer, customerTin: event.target.value })
+              }
+            />
+
+            <label htmlFor="new-customer-company">Company represented</label>
+            <input
+              id="new-customer-company"
+              maxLength={120}
+              value={newCustomer.customerCompany}
+              onChange={(event) =>
+                setNewCustomer({
+                  ...newCustomer,
+                  customerCompany: event.target.value,
+                })
+              }
+            />
+
             {formMutation.error && (
               <p className={styles.errorBanner} role="alert">
                 {formMutation.error}
@@ -387,7 +422,7 @@ function Customers() {
             <input
               id="edit-customer-name"
               value={editData.customerName || ""}
-              disabled={isArchived(editData) || busy}
+              disabled={!canManage || isArchived(editData) || busy}
               onChange={(event) =>
                 setEditData({ ...editData, customerName: event.target.value })
               }
@@ -398,7 +433,7 @@ function Customers() {
               id="edit-customer-phone"
               type="tel"
               value={editData.customerPhoneNumber || ""}
-              disabled={isArchived(editData) || busy}
+              disabled={!canManage || isArchived(editData) || busy}
               onChange={(event) =>
                 setEditData({
                   ...editData,
@@ -407,7 +442,38 @@ function Customers() {
               }
             />
 
-            {isArchived(editData) && (
+            <label htmlFor="edit-customer-tin">TIN</label>
+            <input
+              id="edit-customer-tin"
+              maxLength={64}
+              value={editData.customerTin || ""}
+              disabled={!canManage || isArchived(editData) || busy}
+              onChange={(event) =>
+                setEditData({ ...editData, customerTin: event.target.value })
+              }
+            />
+
+            <label htmlFor="edit-customer-company">Company represented</label>
+            <input
+              id="edit-customer-company"
+              maxLength={120}
+              value={editData.customerCompany || ""}
+              disabled={!canManage || isArchived(editData) || busy}
+              onChange={(event) =>
+                setEditData({
+                  ...editData,
+                  customerCompany: event.target.value,
+                })
+              }
+            />
+
+            {!canManage && (
+              <p className={styles.fieldHint}>
+                View only — the owner manages customer details.
+              </p>
+            )}
+
+            {canManage && isArchived(editData) && (
               <p className={styles.errorText}>
                 This customer is archived. Restore it before editing.
               </p>
@@ -423,66 +489,81 @@ function Customers() {
               </p>
             )}
 
-            {confirmAction ? (
-              <div className={styles.modelButton}>
-                <button
-                  type="button"
-                  className={styles.submit}
-                  disabled={archiveMutation.pending}
-                  onClick={() =>
-                    void (confirmAction === "archive"
-                      ? archiveCustomer()
-                      : restoreCustomer())
-                  }
-                >
-                  {archiveMutation.pending
-                    ? "Working..."
-                    : confirmAction === "archive"
-                      ? "Confirm archive"
-                      : "Confirm restore"}
-                </button>
-                <button
-                  type="button"
-                  className={styles.secondaryButton}
-                  disabled={archiveMutation.pending}
-                  onClick={() => setConfirmAction("")}
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <div className={styles.modelButton}>
-                {!isArchived(editData) && (
-                  <>
+            <div className={styles.modelButton}>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                disabled={busy}
+                onClick={() =>
+                  navigate(`/credits/customer?partyId=${editData.customerId}`)
+                }
+              >
+                Outstanding credits
+              </button>
+            </div>
+
+            {canManage && (
+              confirmAction ? (
+                <div className={styles.modelButton}>
+                  <button
+                    type="button"
+                    className={styles.submit}
+                    disabled={archiveMutation.pending}
+                    onClick={() =>
+                      void (confirmAction === "archive"
+                        ? archiveCustomer()
+                        : restoreCustomer())
+                    }
+                  >
+                    {archiveMutation.pending
+                      ? "Working..."
+                      : confirmAction === "archive"
+                        ? "Confirm archive"
+                        : "Confirm restore"}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.secondaryButton}
+                    disabled={archiveMutation.pending}
+                    onClick={() => setConfirmAction("")}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <div className={styles.modelButton}>
+                  {!isArchived(editData) && (
+                    <>
+                      <button
+                        type="button"
+                        className={styles.submit}
+                        disabled={busy}
+                        onClick={() => void saveEdit()}
+                      >
+                        {formMutation.pending ? "Saving..." : "Save changes"}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.delete}
+                        disabled={busy}
+                        onClick={() => setConfirmAction("archive")}
+                      >
+                        Archive
+                      </button>
+                    </>
+                  )}
+                  {isArchived(editData) && (
                     <button
                       type="button"
                       className={styles.submit}
                       disabled={busy}
-                      onClick={() => void saveEdit()}
+                      onClick={() => setConfirmAction("restore")}
                     >
-                      {formMutation.pending ? "Saving..." : "Save changes"}
+                      Restore
                     </button>
-                    <button
-                      type="button"
-                      className={styles.delete}
-                      disabled={busy}
-                      onClick={() => setConfirmAction("archive")}
-                    >
-                      Archive
-                    </button>
-                  </>
-                )}
-                {isArchived(editData) && (
-                  <button
-                    type="button"
-                    className={styles.submit}
-                    disabled={busy}
-                    onClick={() => setConfirmAction("restore")}
-                  >
-                    Restore
-                  </button>
-                )}
-              </div>
+                  )}
+                </div>
+              )
             )}
           </div>
         </div>
