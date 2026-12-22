@@ -82,6 +82,35 @@ test('customer and supplier carry the archive flag and wider names', () => {
   }
 });
 
+test('customer and supplier carry TIN and company represented', () => {
+  const customer = tableBlock('customer');
+  assert.match(customer, /customerTin\s+varchar\(64\)\s+not null\s+default\s+''/i);
+  assert.match(customer, /customerCompany\s+varchar\(120\)\s+not null\s+default\s+''/i);
+
+  const supplier = tableBlock('supplier');
+  assert.match(supplier, /supplierTin\s+varchar\(64\)\s+not null\s+default\s+''/i);
+  assert.match(supplier, /supplierCompany\s+varchar\(120\)\s+not null\s+default\s+''/i);
+});
+
+test('shopkeeper accounts carry an owner or sales role defaulting to owner', () => {
+  const shopkeeper = tableBlock('shopkeeper');
+  assert.match(
+    shopkeeper,
+    /role\s+enum\(\s*'owner'\s*,\s*'sales'\s*\)\s+not null\s+default\s+'owner'/i
+  );
+});
+
+test('shop settings store the default 50,000 ETB customer debt limit', () => {
+  const settings = tableBlock('shop_setting');
+  assert.match(settings, /settingKey\s+varchar\(64\)\s+not null/i);
+  assert.match(settings, /settingValue\s+varchar\(255\)\s+not null/i);
+  assert.match(settings, /PRIMARY\s+KEY\s*\(\s*settingKey\s*\)/i);
+  assert.match(
+    schema,
+    /INSERT\s+(?:IGNORE\s+)?INTO\s+shop_setting\s*\(\s*settingKey\s*,\s*settingValue\s*\)\s*VALUES\s*\(\s*'max_customer_debt'\s*,\s*'50000\.00'\s*\)/i
+  );
+});
+
 test('the walk-in customer sentinel is seeded at id 0', () => {
   assert.match(schema, /SET\s+SESSION\s+sql_mode\s*=\s*CONCAT/i, 'must extend sql_mode for the seed');
   assert.match(schema, /NO_AUTO_VALUE_ON_ZERO/, 'id 0 needs NO_AUTO_VALUE_ON_ZERO');

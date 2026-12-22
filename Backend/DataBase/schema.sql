@@ -26,6 +26,8 @@ CREATE TABLE customer (
     customerId          int          NOT NULL AUTO_INCREMENT,
     customerName        varchar(120) NOT NULL,
     customerPhoneNumber varchar(20)  NOT NULL DEFAULT '',
+    customerTin         varchar(64)  NOT NULL DEFAULT '',
+    customerCompany     varchar(120) NOT NULL DEFAULT '',
     isActive            tinyint(1)   NOT NULL DEFAULT 1,
     PRIMARY KEY (customerId),
     INDEX idx_customer_active (isActive),
@@ -37,6 +39,8 @@ CREATE TABLE supplier (
     supplierId          int          NOT NULL AUTO_INCREMENT,
     supplierName        varchar(120) NOT NULL,
     supplierPhoneNumber varchar(20)  NOT NULL DEFAULT '',
+    supplierTin         varchar(64)  NOT NULL DEFAULT '',
+    supplierCompany     varchar(120) NOT NULL DEFAULT '',
     isActive            tinyint(1)   NOT NULL DEFAULT 1,
     PRIMARY KEY (supplierId),
     INDEX idx_supplier_active (isActive),
@@ -241,15 +245,25 @@ CREATE TABLE purchase_credit_payment (
 -- Authentication
 -- ---------------------------------------------------------------------------
 
--- Single shared shop login. The table supports multiple rows so a second
--- shopkeeper can be added later without a schema change.
+-- One account per person. 'owner' gets the full interface; 'sales' gets the
+-- restricted sales interface. The first account defaults to owner.
 CREATE TABLE shopkeeper (
     shopkeeperId int          NOT NULL AUTO_INCREMENT,
     username     varchar(64)  NOT NULL,
     passwordHash varchar(255) NOT NULL,
+    role         enum('owner','sales') NOT NULL DEFAULT 'owner',
     createdAt    timestamp    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (shopkeeperId),
     UNIQUE KEY uq_shopkeeper_username (username)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Shop-wide configuration (key/value). max_customer_debt is the outstanding
+-- customer credit threshold in ETB above which a new credit sale is blocked.
+CREATE TABLE shop_setting (
+    settingKey   varchar(64)  NOT NULL,
+    settingValue varchar(255) NOT NULL,
+    updatedAt    timestamp    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (settingKey)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Server-side sessions. tokenHash is the SHA-256 of the random cookie token;
@@ -285,3 +299,7 @@ SET SESSION sql_mode = @previous_sql_mode;
 -- Real customers start at 1 (the walk-in row is 0), matching the frontend's
 -- customerId === 0 sentinel.
 ALTER TABLE customer AUTO_INCREMENT = 1;
+
+-- Default outstanding customer credit limit in ETB (50,000.00).
+INSERT INTO shop_setting (settingKey, settingValue)
+VALUES ('max_customer_debt', '50000.00');
