@@ -1,5 +1,9 @@
 import { toCents } from "./money.js";
-import { lineTotalCents, quantityToMilli } from "./units.js";
+import {
+  formatQuantityWithUnit,
+  lineTotalCents,
+  quantityToMilli,
+} from "./units.js";
 
 // Pure helpers for the sale form: validation, totals, stock check and payload
 // all share the same unit-aware quantity conversion as the backend.
@@ -38,6 +42,35 @@ export function saleExceedsStock(item, product, unit) {
   const stockMilli = quantityToMilli(Number(product.productQuantity ?? 0), unit);
   if (stockMilli === null) return false;
   return requestedMilli > stockMilli;
+}
+
+// Returns stock left (in thousandths of the product's unit) after the entered
+// quantity, clamped at zero, or null when quantity or stock is not valid.
+export function remainingStockMilli(productQuantity, quantity, unit) {
+  if (productQuantity === null || productQuantity === undefined) return null;
+  const stockMilli = quantityToMilli(productQuantity, unit);
+  const quantityMilli = quantityToMilli(quantity, unit);
+  if (stockMilli === null || quantityMilli === null || quantityMilli <= 0) {
+    return null;
+  }
+  return Math.max(0, stockMilli - quantityMilli);
+}
+
+export function formatRemainingStock(productQuantity, quantity, unit) {
+  const remainingMilli = remainingStockMilli(productQuantity, quantity, unit);
+  if (remainingMilli === null) return "—";
+  return formatQuantityWithUnit(remainingMilli / 1000, unit);
+}
+
+export function isCreditBlockedByDebt({
+  outstandingDebt,
+  maxCustomerDebt,
+  creditCents,
+}) {
+  return (
+    Number(creditCents) > 0 &&
+    Number(outstandingDebt) > Number(maxCustomerDebt)
+  );
 }
 
 export function salePayloadItems(items, unitFor) {

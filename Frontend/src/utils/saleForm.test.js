@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  formatRemainingStock,
+  isCreditBlockedByDebt,
   isSaleLineValid,
+  remainingStockMilli,
   saleExceedsStock,
   saleLineCents,
   salePayloadItems,
@@ -55,4 +58,45 @@ test("sale payload converts meter quantities to decimals", () => {
     { productId: 1, quantity: 1.25, salePrice: "10" },
     { productId: 2, quantity: 3, salePrice: "4" },
   ]);
+});
+
+test("remainingStockMilli leaves stock after the entered quantity and clamps at zero", () => {
+  assert.equal(remainingStockMilli(10, "3", "pec"), 7000);
+  assert.equal(remainingStockMilli("10", "10", "pec"), 0);
+  assert.equal(remainingStockMilli(10, "11", "pec"), 0);
+  assert.equal(remainingStockMilli("2.500", "1.25", "mt"), 1250);
+  assert.equal(remainingStockMilli(10, "", "pec"), null);
+  assert.equal(remainingStockMilli(10, "0", "pec"), null);
+  assert.equal(remainingStockMilli(10, "-1", "pec"), null);
+  assert.equal(remainingStockMilli(10, "1.5", "pec"), null);
+  assert.equal(remainingStockMilli(10, "abc", "pec"), null);
+  assert.equal(remainingStockMilli(null, "1", "pec"), null);
+});
+
+test("formatRemainingStock renders stock left with the unit abbreviation", () => {
+  assert.equal(formatRemainingStock(10, "3", "pec"), "7 pcs");
+  assert.equal(formatRemainingStock(10, "10", "pec"), "0 pcs");
+  assert.equal(formatRemainingStock(10, "11", "pec"), "0 pcs");
+  assert.equal(formatRemainingStock("2.5", "1.25", "mt"), "1.25 mt");
+  assert.equal(formatRemainingStock(10, "", "pec"), "—");
+  assert.equal(formatRemainingStock(10, "0", "pec"), "—");
+});
+
+test("isCreditBlockedByDebt blocks only unpaid credit above the limit", () => {
+  assert.equal(
+    isCreditBlockedByDebt({ outstandingDebt: 60000, maxCustomerDebt: 50000, creditCents: 100 }),
+    true
+  );
+  assert.equal(
+    isCreditBlockedByDebt({ outstandingDebt: 50000, maxCustomerDebt: 50000, creditCents: 100 }),
+    false
+  );
+  assert.equal(
+    isCreditBlockedByDebt({ outstandingDebt: 60000, maxCustomerDebt: 50000, creditCents: 0 }),
+    false
+  );
+  assert.equal(
+    isCreditBlockedByDebt({ outstandingDebt: 0, maxCustomerDebt: 50000, creditCents: 500 }),
+    false
+  );
 });

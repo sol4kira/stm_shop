@@ -23,6 +23,8 @@ import {
     unitName,
 } from "../utils/units";
 import {
+    formatRemainingStock,
+    isCreditBlockedByDebt,
     isSaleLineValid,
     saleExceedsStock,
     salePayloadItems,
@@ -38,6 +40,8 @@ function Sales(){
     const [productInput, setProductInput] = useState([{ productId: "", productName: "", quantity: "", salePrice: "" }]);
     const [selectedProductId, setSelectedProductId] = useState("");
     const [sales, setSales]= useState([]);
+    const [settings, setSettings] = useState({ maxCustomerDebt: 50000 });
+    const [outstandingDebt, setOutstandingDebt] = useState(null);
     const [payment,setPayment]= useState({ salePaymentAmount:"", salePaymentType: "cash" });
     const [selectedSales, setSelectedSales] = useState(null);
     const [loading, setLoading] = useState(false);
@@ -79,6 +83,43 @@ function Sales(){
             toast.error("Failed to load products");
         }
     }, []);
+    const fetchSettings = useCallback(async () => {
+        try {
+            const data = await requestJson(`${API_URL}/api/settings`);
+            const maxCustomerDebt = Number(data?.maxCustomerDebt);
+            setSettings({
+                maxCustomerDebt: Number.isFinite(maxCustomerDebt)
+                    ? maxCustomerDebt
+                    : 50000,
+            });
+        } catch (error) {
+            if (error?.aborted) return;
+            setSettings({ maxCustomerDebt: 50000 });
+            toast.error("Failed to load settings");
+        }
+    }, []);
+
+    useEffect(() => {
+        if (!modal) return;
+        const numericId = Number(customerId || 0);
+        if (!Number.isFinite(numericId) || numericId <= 0) return;
+        const controller = new AbortController();
+        requestJson(`${API_URL}/api/sale-credit/outstanding/${numericId}`, {
+            signal: controller.signal,
+        })
+            .then((data) => {
+                if (controller.signal.aborted) return;
+                const debt = Number(data?.outstandingDebt);
+                setOutstandingDebt(Number.isFinite(debt) ? debt : null);
+            })
+            .catch((error) => {
+                if (error?.aborted || controller.signal.aborted) return;
+                setOutstandingDebt(null);
+                toast.error("Failed to load customer outstanding debt");
+            });
+        return () => controller.abort();
+    }, [customerId, modal]);
+
     const fetchSales = async () => {
         readAbortRef.current?.abort();
         const controller = new AbortController();
@@ -111,6 +152,7 @@ function Sales(){
         setPayment({ salePaymentType: "cash", salePaymentAmount: "" });
         setSelectedProductId("");
         setCustomerId("");
+        setOutstandingDebt(null);
     }, []);
     const resetSaleMutation = saleMutation.reset;
     const productFor = (productId) =>
@@ -120,8 +162,8 @@ function Sales(){
         resetSaleMutation();
         resetForm();
         showModal(true);
-        await Promise.all([fetchCustomers(), fetchProducts()]);
-    }, [fetchCustomers, fetchProducts, resetForm, resetSaleMutation]);
+        await Promise.all([fetchCustomers(), fetchProducts(), fetchSettings()]);
+    }, [fetchCustomers, fetchProducts, fetchSettings, resetForm, resetSaleMutation]);
 
     // Dashboard's "New sale" CTA lands here with ?new=1; open the add modal
     // once, then drop the flag so a refresh does not reopen it.
@@ -210,6 +252,19 @@ function Sales(){
     // Walk-in is customerId 0. It is a real row, not a fallback, so credit
     // sales only accept a registered customer (id 1 and up).
     const numericCustomerId = Number(customerId || 0);
+    const maxCustomerDebt = Number(settings.maxCustomerDebt) || 0;
+    const numericOutstandingDebt = Number(outstandingDebt);
+    const hasOutstandingDebt =
+        numericCustomerId > 0 &&
+        outstandingDebt !== null &&
+        Number.isFinite(numericOutstandingDebt);
+    const debtOverLimit =
+        hasOutstandingDebt && numericOutstandingDebt > maxCustomerDebt;
+    const creditBlocked = isCreditBlockedByDebt({
+        outstandingDebt: outstandingDebt ?? 0,
+        maxCustomerDebt: settings.maxCustomerDebt,
+        creditCents,
+    });
     const hasCustomerError = payment.salePaymentType === "credit" && numericCustomerId <= 0;
     const hasPaymentError =
         paidCents === null ||
@@ -224,7 +279,7 @@ function Sales(){
     );
 
     const submitSale = async () => {
-        if (isSubmitting || hasStockError || hasItemError || hasPaymentError || hasCustomerError) return;
+        if (isSubmitting || hasStockError || hasItemError || hasPaymentError || hasCustomerError || creditBlocked) return;
         const items = validItems;
         if (items.length === 0) {
             toast.error("Add at least one valid item");
@@ -332,10 +387,25 @@ function Sales(){
                     </div>
                     <div className={styles.modelForm}>
                         <label className={styles.productName} htmlFor="name">Customer Name</label>
-                        <select className={styles.proName} name="name" id="name" value={customerId} onChange={(e)=>setCustomerId(e.target.value)}>
+                        <select className={styles.proName} name="name" id="name" value={customerId} onChange={(e)=>{
+                            setCustomerId(e.target.value);
+                            setOutstandingDebt(null);
+                        }}>
                             <option value="">Walk-in / Select customer</option>
                             {customers.map(c=> <option key={c.customerId} value={c.customerId}>{c.customerName}</option>)}
                         </select>
+                        {hasOutstandingDebt && (
+                            <div className={saleStyle.debtSummary}>
+                                <p className={saleStyle.debtLine}>
+                                    Outstanding debt: {formatMoney(numericOutstandingDebt)}
+                                </p>
+                                {debtOverLimit && (
+                                    <p className={saleStyle.debtWarning} role="alert">
+                                        Outstanding debt is above the {formatMoney(maxCustomerDebt)} limit. Collect a payment before a new credit sale.
+                                    </p>
+                                )}
+                            </div>
+                        )}
 
                         <label>Product</label>
                         <div className={saleStyle.adjust}>
@@ -365,6 +435,11 @@ function Sales(){
                                     <button type="button" className={saleStyle.removeBtn} onClick={() => removeProduct(item.productId)} aria-label="Remove product" title="Remove product"><FaTrash size={14} aria-hidden="true"/></button>
                                     {quantityInvalid && <p className={saleStyle.fieldError}>{quantityValidationMessage(unit)}</p>}
                                     {exceedsStock && <p className={saleStyle.fieldError}>Only {formatQuantityWithUnit(product.productQuantity, unit)} in stock</p>}
+                                    {isValidQuantityForUnit(item.quantity, unit) && Number(item.quantity) > 0 && (
+                                        <p className={saleStyle.remainingStock}>
+                                            Remaining: {formatRemainingStock(product.productQuantity, item.quantity, unit)}
+                                        </p>
+                                    )}
                                 </div>
                             );
                         })}
@@ -387,10 +462,12 @@ function Sales(){
                         {hasItemError && <p style={{ color: "#b42318", fontSize: "12px" }}>Each item needs a quantity valid for its unit and a valid price</p>}
                         {hasPaymentError && <p style={{ color: "#b42318", fontSize: "12px" }}>{payment.salePaymentType === "credit" ? `Paid amount cannot exceed the total (${formatMoney(totalSaleAmount)})` : `Paid amount must equal total amount (${formatMoney(totalSaleAmount)})`}</p>}
                         {hasCustomerError && <p style={{ color: "#b42318", fontSize: "12px" }}>Select a registered customer for credit sales</p>}
+                        {creditBlocked && <p className={saleStyle.debtWarning} role="alert">Outstanding debt exceeds the limit. Collect a payment before a new credit sale.</p>}
                         {saleMutation.error && <p className={styles.errorBanner} role="alert">{saleMutation.error}</p>}
                         <p className={saleStyle.total}>Total: {formatMoney(totalSaleAmount)}</p>
+                        <p className={saleStyle.balanceDue}>Balance due: {formatMoney(centsToNumber(creditCents))}</p>
                     </div>
-                    <button type="button" className={saleStyle.submit} disabled={isSubmitting || hasStockError || hasItemError || hasPaymentError || hasCustomerError} onClick={submitSale}>{isSubmitting ? "Saving..." : "Save sale"}</button>
+                    <button type="button" className={saleStyle.submit} disabled={isSubmitting || hasStockError || hasItemError || hasPaymentError || hasCustomerError || creditBlocked} onClick={submitSale}>{isSubmitting ? "Saving..." : "Save sale"}</button>
                 </div>
             </div>}
 

@@ -132,6 +132,19 @@
 .deleteIcon:disabled { opacity: 0.6; cursor: default; }
 
 .fieldError { color: #c62828; font-size: 12px; margin-top: 2px; }
+.debtSummary {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 10px;
+    border: 1px solid #e6d5b8;
+    border-radius: 10px;
+    background: #fdf7ec;
+}
+.debtLine { margin: 0; font-size: 13px; font-weight: 600; color: #3d2f1f; }
+.debtWarning { margin: 0; color: #b42318; font-size: 12px; line-height: 1.4; }
+.remainingStock { color: #6b5a3e; font-size: 12px; margin-top: 2px; }
+.balanceDue { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: #3d2f1f; }
 .topActions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .secondaryButton {
     display: inline-flex;
