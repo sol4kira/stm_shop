@@ -4,9 +4,11 @@ import { FaTimes } from "react-icons/fa";
 import { Plus, RefreshCw } from "lucide-react";
 import { API_URL } from "../../client";
 import { requestJson } from "../api/request";
+import { useAuth } from "../context/AuthContext";
 import { useMutation } from "../hooks/useMutation";
 import { useDialog } from "../hooks/useDialog";
 import { formatMoney } from "../utils/money";
+import { canManageProducts } from "../utils/navigation";
 import { matchesSearch } from "../utils/search";
 import { buildRestoreRequest } from "../utils/restoreRequest";
 import {
@@ -37,6 +39,8 @@ function isArchived(item) {
 }
 
 function Products() {
+  const { role } = useAuth();
+  const canManage = canManageProducts(role);
   const [product, setProduct] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [sortBy, setSortBy] = useState("name");
@@ -92,26 +96,26 @@ function Products() {
   };
 
   const visibleProducts = useMemo(() => {
+    const searchFields = (item) => [
+      item.productName,
+      item.productType,
+      item.color,
+      item.productDescription,
+      ...(canManage ? [item.productPurchasingPrice] : []),
+      item.productSellingPrice,
+      item.productQuantity,
+      item.productUnit,
+      unitName(item.productUnit),
+      item.productId,
+    ];
+
     return [...product]
-      .filter((item) =>
-        matchesSearch(searchTerm, [
-          item.productName,
-          item.productType,
-          item.color,
-          item.productDescription,
-          item.productPurchasingPrice,
-          item.productSellingPrice,
-          item.productQuantity,
-          item.productUnit,
-          unitName(item.productUnit),
-          item.productId,
-        ])
-      )
+      .filter((item) => matchesSearch(searchTerm, searchFields(item)))
       .sort((a, b) => {
         if (sortBy === "selling-price") {
           return Number(a.productSellingPrice || 0) - Number(b.productSellingPrice || 0);
         }
-        if (sortBy === "purchase-price") {
+        if (sortBy === "purchase-price" && canManage) {
           return (
             Number(a.productPurchasingPrice || 0) -
             Number(b.productPurchasingPrice || 0)
@@ -122,7 +126,7 @@ function Products() {
         }
         return (a.productName || "").localeCompare(b.productName || "");
       });
-  }, [product, searchTerm, sortBy]);
+  }, [product, searchTerm, sortBy, canManage]);
 
   const openEdit = (item) => {
     formMutation.reset();
@@ -228,18 +232,20 @@ function Products() {
           <h1 className={styles.title}>Products</h1>
         </div>
         <div className={styles.topActions}>
-          <button
-            type="button"
-            className={styles.addButton}
-            onClick={() => {
-              formMutation.reset();
-              setNewProduct(EMPTY_FORM);
-              setShowAddModel(true);
-            }}
-          >
-            <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
-            <span>Add product</span>
-          </button>
+          {canManage && (
+            <button
+              type="button"
+              className={styles.addButton}
+              onClick={() => {
+                formMutation.reset();
+                setNewProduct(EMPTY_FORM);
+                setShowAddModel(true);
+              }}
+            >
+              <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
+              <span>Add product</span>
+            </button>
+          )}
           <button
             type="button"
             className={styles.iconButton}
@@ -281,7 +287,7 @@ function Products() {
         >
           <option value="name">Name</option>
           <option value="selling-price">Selling Price</option>
-          <option value="purchase-price">Purchase Price</option>
+          {canManage && <option value="purchase-price">Purchase Price</option>}
           <option value="quantity">Quantity</option>
         </select>
         <label className={styles.checkLabel}>
@@ -305,7 +311,7 @@ function Products() {
           <thead className={styles.header}>
             <tr>
               <th className={styles.names}>Name</th>
-              <th className={styles.names}>Purchasing Price</th>
+              {canManage && <th className={styles.names}>Purchasing Price</th>}
               <th className={styles.names}>Selling Price</th>
               <th className={styles.names}>Quantity</th>
               <th className={styles.names}>Unit</th>
@@ -318,16 +324,24 @@ function Products() {
             {visibleProducts.map((item) => (
               <tr key={item.productId} className={styles.row}>
                 <td className={styles.att}>
-                  <button
-                    type="button"
-                    className={styles.rowButton}
-                    onClick={() => openEdit(item)}
-                  >
-                    {item.productName}
-                  </button>
+                  {canManage ? (
+                    <button
+                      type="button"
+                      className={styles.rowButton}
+                      onClick={() => openEdit(item)}
+                    >
+                      {item.productName}
+                    </button>
+                  ) : (
+                    <span>{item.productName}</span>
+                  )}
                   {isArchived(item) && <span className={styles.badge}>Archived</span>}
                 </td>
-                <td className={styles.att}>{formatMoney(item.productPurchasingPrice)}</td>
+                {canManage && (
+                  <td className={styles.att}>
+                    {formatMoney(item.productPurchasingPrice)}
+                  </td>
+                )}
                 <td className={styles.att}>{formatMoney(item.productSellingPrice)}</td>
                 <td
                   className={styles.att}

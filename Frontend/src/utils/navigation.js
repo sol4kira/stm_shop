@@ -86,3 +86,8 @@ export function isPathAllowed(role, pathname) {
   if (role !== "sales") return true;
   return !OWNER_ONLY_PATHS.some((path) => matchesPath(pathname, path));
 }
+
+// Sales staff can browse the catalogue but never add, edit, or archive items.
+export function canManageProducts(role) {
+  return role === "owner";
+}

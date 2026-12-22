@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { OWNER_ONLY_PATHS, getNavGroups, isPathAllowed } from "./navigation.js";
+import {
+  OWNER_ONLY_PATHS,
+  canManageProducts,
+  getNavGroups,
+  isPathAllowed,
+} from "./navigation.js";
 
 function destinations(groups) {
   return groups.flatMap((group) => [
@@ -68,4 +73,10 @@ test("isPathAllowed blocks owner-only pages for sales and allows owner everywher
   }
 
   assert.ok(OWNER_ONLY_PATHS.includes("/Report"));
+});
+
+test("canManageProducts grants product editing to owners only", () => {
+  assert.equal(canManageProducts("owner"), true);
+  assert.equal(canManageProducts("sales"), false);
+  assert.equal(canManageProducts(undefined), false);
 });
