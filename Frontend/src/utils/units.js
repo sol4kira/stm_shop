@@ -36,6 +36,8 @@ export const UNIT_OPTIONS = Object.freeze([
 const MAX_QUANTITY_MILLI = 999_999_999_999;
 const METER_QUANTITY_STRING = /^\d+(?:\.\d{1,3})?$/;
 const WHOLE_QUANTITY_STRING = /^\d+$/;
+// Saved API/DB decimals may serialize whole quantities as "2.000".
+const TRAILING_DECIMAL_ZEROS = /\.0+$/;
 
 export function isUnit(value) {
   return (
@@ -109,6 +111,16 @@ export function quantityToMilli(value, unit) {
     : null;
 }
 
+// Display helpers read saved quantities from the API, where carton/piece
+// values arrive as "2.000". Form validation stays strict via quantityToMilli.
+function storedQuantityToMilli(value, unit) {
+  if (typeof value === "string") {
+    const trimmed = value.trim().replace(TRAILING_DECIMAL_ZEROS, "");
+    return quantityToMilli(trimmed, unit);
+  }
+  return quantityToMilli(value, unit);
+}
+
 // Same half-up, per-line rounding as the backend so the displayed total and
 // the saved total agree to the cent.
 export function lineTotalCents(priceCents, quantityMilli) {
@@ -149,7 +161,7 @@ export function summarizeQuantitiesByUnit(lines) {
   for (const line of lines || []) {
     const unit = line?.unit;
     if (!isUnit(unit)) continue;
-    const milli = quantityToMilli(line.quantity, unit);
+    const milli = storedQuantityToMilli(line.quantity, unit);
     if (milli === null) continue;
     totals.set(unit, (totals.get(unit) || 0) + milli);
   }
@@ -170,7 +182,7 @@ export function formatQuantitiesByUnit(lines) {
 // Detail lines show the same half-up, per-line rounded total the backend saves.
 export function formatLineSubtotal(price, quantity, unit) {
   const priceCents = toCents(price);
-  const quantityMilli = quantityToMilli(quantity, unit);
+  const quantityMilli = storedQuantityToMilli(quantity, unit);
   if (priceCents === null || quantityMilli === null) return "—";
   const cents =
     quantityMilli === 0 ? 0 : lineTotalCents(priceCents, quantityMilli);

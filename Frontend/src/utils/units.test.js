@@ -98,6 +98,7 @@ test("quantityToMilli converts valid quantities and rejects the rest", () => {
   assert.equal(quantityToMilli("2.125", "mt"), 2125);
   assert.equal(quantityToMilli(2, "ctn"), 2000);
   assert.equal(quantityToMilli("2.5", "pec"), null);
+  assert.equal(quantityToMilli("2.000", "ctn"), null);
   assert.equal(quantityToMilli("", "pec"), null);
   assert.equal(quantityToMilli("10", "kg"), null);
 });
@@ -126,6 +127,16 @@ test("summarizeQuantitiesByUnit totals thousandths per unit in unit order", () =
   ]);
   assert.deepEqual(summarizeQuantitiesByUnit([]), []);
   assert.deepEqual(summarizeQuantitiesByUnit(null), []);
+  assert.deepEqual(
+    summarizeQuantitiesByUnit([
+      { quantity: "2.000", unit: "ctn" },
+      { quantity: "3.000", unit: "pec" },
+    ]),
+    [
+      { unit: "ctn", quantity: 2 },
+      { unit: "pec", quantity: 3 },
+    ]
+  );
 });
 
 test("formatQuantitiesByUnit renders one labeled total per unit or a dash", () => {
@@ -137,6 +148,13 @@ test("formatQuantitiesByUnit renders one labeled total per unit or a dash", () =
     ]),
     "2 ctn, 1.75 mt"
   );
+  assert.equal(
+    formatQuantitiesByUnit([
+      { quantity: "2.000", unit: "ctn" },
+      { quantity: "3.500", unit: "mt" },
+    ]),
+    "2 ctn, 3.5 mt"
+  );
   assert.equal(formatQuantitiesByUnit([{ quantity: "bad", unit: "mt" }]), "—");
   assert.equal(formatQuantitiesByUnit([]), "—");
 });
@@ -144,6 +162,7 @@ test("formatQuantitiesByUnit renders one labeled total per unit or a dash", () =
 test("formatLineSubtotal uses half-up cent rounding per line", () => {
   assert.equal(formatLineSubtotal("10.01", "2.5", "mt"), "25.03 ETB");
   assert.equal(formatLineSubtotal("10.10", "3", "pec"), "30.30 ETB");
+  assert.equal(formatLineSubtotal("2250.00", "2.000", "ctn"), "4,500.00 ETB");
   assert.equal(formatLineSubtotal("", "3", "pec"), "—");
   assert.equal(formatLineSubtotal("10", "2.5", "pec"), "—");
   assert.equal(formatLineSubtotal("10", "0", "mt"), "0.00 ETB");
