@@ -5,9 +5,11 @@ import saleStyle from "../pages/sales.module.css";
 import { FaTimes } from "react-icons/fa";
 import { RefreshCw } from "lucide-react";
 import { API_URL } from "../../client";
+import { useAuth } from "../context/AuthContext";
 import { requestJson } from "../api/request";
 import { useMutation } from "../hooks/useMutation";
 import { useDialog } from "../hooks/useDialog";
+import { canRecordCreditPayments } from "../utils/navigation";
 import { centsToNumber, formatMoney, toCents } from "../utils/money";
 import { matchesSearch } from "../utils/search";
 import { formatDisplayDate } from "../utils/dates";
@@ -40,6 +42,8 @@ const SEARCH_FIELDS = [
 ];
 
 function CreditLedger({ config }) {
+  const { role } = useAuth();
+  const canRecordPayment = canRecordCreditPayments(role);
   const [searchParams, setSearchParams] = useSearchParams();
   const partyFilterId = searchParams.get("partyId") || "";
   const [credit, setCredit] = useState([]);
@@ -168,6 +172,7 @@ function CreditLedger({ config }) {
   };
 
   const openPayment = (item) => {
+    if (!canRecordPayment) return;
     reset();
     setPayment({ amount: "" });
     setSelectedCredit(item);
@@ -237,7 +242,7 @@ function CreditLedger({ config }) {
   };
 
   const { dialogRef: paymentDialogRef, overlayHandlers: paymentOverlayHandlers } =
-    useDialog(Boolean(selectedCredit), closePaymentModal, isPaying);
+    useDialog(canRecordPayment && Boolean(selectedCredit), closePaymentModal, isPaying);
   const { dialogRef: historyDialogRef, overlayHandlers: historyOverlayHandlers } =
     useDialog(Boolean(creditHistory), closeHistoryModal, false);
   const { dialogRef: detailDialogRef, overlayHandlers: detailOverlayHandlers } =
@@ -259,7 +264,7 @@ function CreditLedger({ config }) {
     remainingCents <= 0;
 
   const submitPayment = async () => {
-    if (paymentInvalid || isPaying) return;
+    if (!canRecordPayment || paymentInvalid || isPaying) return;
     const result = await run(
       `${API_URL}${config.paymentUrl(selectedCredit[config.creditIdKey])}`,
       {
@@ -475,7 +480,7 @@ function CreditLedger({ config }) {
             <th className={styles.names}>Outstanding debt</th>
             <th className={styles.names}>Payment date</th>
             <th className={styles.names}>{config.recordColumnLabel}</th>
-            <th className={styles.names}>Action</th>
+            {canRecordPayment && <th className={styles.names}>Action</th>}
           </tr>
         </thead>
         <tbody className={styles.body}>
@@ -525,16 +530,18 @@ function CreditLedger({ config }) {
                     </button>
                     {detailsLoadingId === recordId ? " (loading...)" : ""}
                   </td>
-                  <td className={styles.att}>
-                    <button
-                      type="button"
-                      onClick={() => openPayment(item)}
-                      className={styles.submit}
-                      disabled={isPaying || remaining <= 0}
-                    >
-                      Pay
-                    </button>
-                  </td>
+                  {canRecordPayment && (
+                    <td className={styles.att}>
+                      <button
+                        type="button"
+                        onClick={() => openPayment(item)}
+                        className={styles.submit}
+                        disabled={isPaying || remaining <= 0}
+                      >
+                        Pay
+                      </button>
+                    </td>
+                  )}
                 </tr>
               );
             }
@@ -553,7 +560,7 @@ function CreditLedger({ config }) {
         <p className={styles.emptyState}>{config.initialMessage}</p>
       )}
 
-      {selectedCredit && selectedAmounts && (
+      {canRecordPayment && selectedCredit && selectedAmounts && (
         <div className={styles.overlay} {...paymentOverlayHandlers}>
           <div
             ref={paymentDialogRef}

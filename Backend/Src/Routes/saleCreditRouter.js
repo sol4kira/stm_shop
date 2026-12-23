@@ -24,7 +24,7 @@ router.get('/report-details', ownerOnly, getCustomerCreditsReportDetails);
 router.get('/report-summary', ownerOnly, getCustomerCreditReportSummary);
 router.get('/report-summary-total', ownerOnly, getCustomerCreditReportSummary);
 router.get('/:id', getSaleCreditById);
-router.post('/:creditId/payment', createSaleCreditPayment);
+router.post('/:creditId/payment', ownerOnly, createSaleCreditPayment);
 router.get('/:creditId/payments', getSaleCreditPayments);
 
 module.exports = router;

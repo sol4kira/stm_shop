@@ -172,7 +172,7 @@ test('sales accounts are limited to their permitted API surface', async () => {
       headers,
       body: {},
     });
-    assert.equal(creditPayment.status, 400, 'sales may collect credit payments');
+    assert.equal(creditPayment.status, 403, 'only owners may record customer credit payments');
 
     const settings = await request(server, {
       path: '/api/settings',
@@ -227,6 +227,14 @@ test('owner accounts keep full read/write access and see cost prices', async () 
     });
     assert.equal(creditSummary.status, 200);
     assert.deepEqual(creditSummary.body, { totalOwed: 123.45, totalCount: 2 });
+
+    const creditPayment = await request(server, {
+      method: 'POST',
+      path: '/api/sale-credit/1/payment',
+      headers,
+      body: {},
+    });
+    assert.equal(creditPayment.status, 400, 'owner payment write passes the role guard and reaches validation');
 
     const settingsWrite = await request(server, {
       method: 'PUT',

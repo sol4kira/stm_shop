@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   OWNER_ONLY_PATHS,
   canManageProducts,
+  canRecordCreditPayments,
   getNavGroups,
   isPathAllowed,
 } from "./navigation.js";
@@ -79,4 +80,10 @@ test("canManageProducts grants product editing to owners only", () => {
   assert.equal(canManageProducts("owner"), true);
   assert.equal(canManageProducts("sales"), false);
   assert.equal(canManageProducts(undefined), false);
+});
+
+test("canRecordCreditPayments grants credit payment recording to owners only", () => {
+  assert.equal(canRecordCreditPayments("owner"), true);
+  assert.equal(canRecordCreditPayments("sales"), false);
+  assert.equal(canRecordCreditPayments(undefined), false);
 });

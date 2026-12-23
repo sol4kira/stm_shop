@@ -91,3 +91,9 @@ export function isPathAllowed(role, pathname) {
 export function canManageProducts(role) {
   return role === "owner";
 }
+
+// Only the owner records customer/supplier credit payments; sales staff can
+// view credit balances and payment history.
+export function canRecordCreditPayments(role) {
+  return role === "owner";
+}
