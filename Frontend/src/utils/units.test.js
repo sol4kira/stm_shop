@@ -16,6 +16,8 @@ import {
   quantityToMilli,
   quantityValidationMessage,
   summarizeQuantitiesByUnit,
+  unitAbbreviation,
+  unitDescription,
   unitName,
 } from "./units.js";
 
@@ -26,11 +28,27 @@ test("defines the three fixed product units with full names", () => {
   assert.equal(unitName("pec"), "pcs");
   assert.equal(unitName("mt"), "meter");
   assert.equal(unitName("kg"), "");
+  assert.equal(unitAbbreviation("ctn"), "ctn");
+  assert.equal(unitAbbreviation("pec"), "pcs");
+  assert.equal(unitAbbreviation("mt"), "mt");
+  assert.equal(unitAbbreviation("kg"), "");
+  assert.equal(unitDescription("ctn"), "carton");
+  assert.equal(unitDescription("pec"), "piece");
+  assert.equal(unitDescription("mt"), "meter");
+  assert.equal(unitDescription("kg"), "");
   assert.equal(isUnit("ctn"), true);
   assert.equal(isUnit("kg"), false);
   assert.deepEqual(
-    UNIT_OPTIONS.map((option) => option.label),
-    ["Carton (ctn)", "Pcs (pec)", "Meter (mt)"]
+    UNIT_OPTIONS.map((option) => [option.label, option.title]),
+    [
+      ["ctn", "carton"],
+      ["pcs", "piece"],
+      ["mt", "meter"],
+    ]
+  );
+  assert.ok(
+    UNIT_OPTIONS.every((option) => !option.label.includes("pec")),
+    "unit dropdown labels must never expose the storage code pec"
   );
 });
 

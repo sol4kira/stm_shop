@@ -19,6 +19,8 @@ import {
   isValidQuantityForUnit,
   quantityStep,
   quantityValidationMessage,
+  unitAbbreviation,
+  unitDescription,
   unitName,
 } from "../utils/units";
 import toast from "react-hot-toast";
@@ -352,10 +354,10 @@ function Products() {
                 </td>
                 <td
                   className={styles.att}
-                  title={unitName(item.productUnit) || undefined}
-                  aria-label={unitName(item.productUnit) || undefined}
+                  title={unitDescription(item.productUnit) || undefined}
+                  aria-label={unitDescription(item.productUnit) || undefined}
                 >
-                  {item.productUnit || "—"}
+                  {unitAbbreviation(item.productUnit) || "—"}
                 </td>
                 <td className={styles.att}>{item.color}</td>
                 <td className={styles.att}>{item.productType}</td>
@@ -448,13 +450,14 @@ function Products() {
             <select
               id="new-product-unit"
               value={newProduct.productUnit}
+              title={unitDescription(newProduct.productUnit) || undefined}
               aria-describedby="new-product-quantity-hint"
               onChange={(event) =>
                 setNewProduct({ ...newProduct, productUnit: event.target.value })
               }
             >
               {UNIT_OPTIONS.map((option) => (
-                <option key={option.code} value={option.code}>
+                <option key={option.code} value={option.code} title={option.title}>
                   {option.label}
                 </option>
               ))}
@@ -594,6 +597,7 @@ function Products() {
             <select
               id="edit-product-unit"
               value={editData.productUnit || DEFAULT_UNIT}
+              title={unitDescription(editData.productUnit || DEFAULT_UNIT) || undefined}
               disabled={isArchived(editData) || busy || editData.unitLocked}
               aria-describedby="edit-product-quantity-hint"
               onChange={(event) =>
@@ -601,7 +605,7 @@ function Products() {
               }
             >
               {UNIT_OPTIONS.map((option) => (
-                <option key={option.code} value={option.code}>
+                <option key={option.code} value={option.code} title={option.title}>
                   {option.label}
                 </option>
               ))}

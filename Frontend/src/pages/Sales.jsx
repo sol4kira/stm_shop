@@ -20,6 +20,7 @@ import {
     isValidQuantityForUnit,
     quantityStep,
     quantityValidationMessage,
+    unitAbbreviation,
     unitName,
 } from "../utils/units";
 import {
@@ -430,7 +431,7 @@ function Sales(){
                                         {item.productName}
                                         <em className={saleStyle.unitTag}> ({unitName(unit)})</em>
                                     </span>
-                                    <input type="number" min="0" step={quantityStep(unit)} placeholder={`Qty (${unit})`} aria-label={`Quantity in ${unitName(unit)}`} value={item.quantity} onChange={(e) => handleItemChange(index, "quantity", e.target.value)} />
+                                    <input type="number" min="0" step={quantityStep(unit)} placeholder={`Qty (${unitAbbreviation(unit)})`} aria-label={`Quantity in ${unitName(unit)}`} value={item.quantity} onChange={(e) => handleItemChange(index, "quantity", e.target.value)} />
                                     <input type="number" min="0" step="0.01" placeholder="Price" aria-label="Sale price" value={item.salePrice} onChange={(e) => handleItemChange(index, "salePrice", e.target.value)} />
                                     <button type="button" className={saleStyle.removeBtn} onClick={() => removeProduct(item.productId)} aria-label="Remove product" title="Remove product"><FaTrash size={14} aria-hidden="true"/></button>
                                     {quantityInvalid && <p className={saleStyle.fieldError}>{quantityValidationMessage(unit)}</p>}

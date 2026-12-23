@@ -21,6 +21,8 @@ import {
   quantityStep,
   quantityToMilli,
   quantityValidationMessage,
+  unitAbbreviation,
+  unitDescription,
   unitName,
 } from "../utils/units";
 import toast from "react-hot-toast";
@@ -448,10 +450,10 @@ function Purchase(){
                                 <input type="number" min="0" step="0.01" placeholder="Purchase price" aria-label="New product purchase price" value={newProduct.productPurchasingPrice} onChange={(e) => setNewProduct({...newProduct, productPurchasingPrice: e.target.value})} />
                                 <input type="number" min="0" step="0.01" placeholder="Selling price" aria-label="New product selling price" value={newProduct.productSellingPrice} onChange={(e) => setNewProduct({...newProduct, productSellingPrice: e.target.value})} />
                                 <label htmlFor="inline-product-unit">Unit</label>
-                                <select id="inline-product-unit" value={newProduct.productUnit} aria-describedby="inline-product-quantity-hint" onChange={(e) => setNewProduct({...newProduct, productUnit: e.target.value})}>
-                                    {UNIT_OPTIONS.map((option) => (<option key={option.code} value={option.code}>{option.label}</option>))}
+                                <select id="inline-product-unit" value={newProduct.productUnit} title={unitDescription(newProduct.productUnit) || undefined} aria-describedby="inline-product-quantity-hint" onChange={(e) => setNewProduct({...newProduct, productUnit: e.target.value})}>
+                                    {UNIT_OPTIONS.map((option) => (<option key={option.code} value={option.code} title={option.title}>{option.label}</option>))}
                                 </select>
-                                <input id="inline-product-quantity" type="number" min="0" step={quantityStep(newProduct.productUnit)} placeholder={`Quantity (${newProduct.productUnit})`} aria-label={`New product quantity in ${unitName(newProduct.productUnit)}`} aria-describedby="inline-product-quantity-hint" value={newProduct.productQuantity} onChange={(e) => setNewProduct({...newProduct, productQuantity: e.target.value})} />
+                                <input id="inline-product-quantity" type="number" min="0" step={quantityStep(newProduct.productUnit)} placeholder={`Quantity (${unitAbbreviation(newProduct.productUnit)})`} aria-label={`New product quantity in ${unitName(newProduct.productUnit)}`} aria-describedby="inline-product-quantity-hint" value={newProduct.productQuantity} onChange={(e) => setNewProduct({...newProduct, productQuantity: e.target.value})} />
                                 <p id="inline-product-quantity-hint" className={styles.fieldHint}>{quantityValidationMessage(newProduct.productUnit)}</p>
                                 <button type="button" className={styles.saveNewBtn} disabled={isSavingProduct} onClick={() => void saveNewProduct()}>{isSavingProduct ? "Saving..." : "Save product"}</button>
                                 {productMutation.error && <p className={styles.errorBanner} role="alert">{productMutation.error}</p>}
@@ -468,7 +470,7 @@ function Purchase(){
                                         {productFor(item.productId)?.productName}
                                         <em className={purchaseStyle.unitTag}> ({unitName(unit)})</em>
                                     </span>
-                                    <input type="number" min="0" step={quantityStep(unit)} placeholder={`Qty (${unit})`} aria-label={`Quantity in ${unitName(unit)}`} value={item.quantity} onChange={(e) => handleItemChange(index, "quantity", e.target.value)} />
+                                    <input type="number" min="0" step={quantityStep(unit)} placeholder={`Qty (${unitAbbreviation(unit)})`} aria-label={`Quantity in ${unitName(unit)}`} value={item.quantity} onChange={(e) => handleItemChange(index, "quantity", e.target.value)} />
                                     <input type="number" min="0" step="0.01" placeholder="Price" aria-label="Purchase price" value={item.purchasePrice} onChange={(e) => handleItemChange(index, "purchasePrice", e.target.value)} />
                                     <button onClick={() => { const next = items.filter((_, i) => i !== index); setItems(next.length ? next : [EMPTY_ITEM]); }} type="button" className={purchaseStyle.removeBtn} aria-label="Remove product" title="Remove product"><FaTrash size={14} aria-hidden="true"/></button>
                                     {quantityInvalid && <p className={purchaseStyle.fieldError}>{quantityValidationMessage(unit)}</p>}

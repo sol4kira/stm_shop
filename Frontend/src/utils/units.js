@@ -18,12 +18,19 @@ export const UNIT_ABBREVIATIONS = Object.freeze({
   mt: "mt",
 });
 
+// Singular names used for hover/accessibility descriptions.
+export const UNIT_DESCRIPTIONS = Object.freeze({
+  ctn: "carton",
+  pec: "piece",
+  mt: "meter",
+});
+
 export const DEFAULT_UNIT = "pec";
 
 export const UNIT_OPTIONS = Object.freeze([
-  { code: "ctn", label: "Carton (ctn)" },
-  { code: "pec", label: "Pcs (pec)" },
-  { code: "mt", label: "Meter (mt)" },
+  { code: "ctn", label: "ctn", title: "carton" },
+  { code: "pec", label: "pcs", title: "piece" },
+  { code: "mt", label: "mt", title: "meter" },
 ]);
 
 const MAX_QUANTITY_MILLI = 999_999_999_999;
@@ -39,6 +46,14 @@ export function isUnit(value) {
 
 export function unitName(value) {
   return isUnit(value) ? UNIT_NAMES[value] : "";
+}
+
+export function unitAbbreviation(value) {
+  return isUnit(value) ? UNIT_ABBREVIATIONS[value] : "";
+}
+
+export function unitDescription(value) {
+  return isUnit(value) ? UNIT_DESCRIPTIONS[value] : "";
 }
 
 export function quantityStep(unit) {
