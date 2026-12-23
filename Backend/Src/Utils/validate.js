@@ -42,6 +42,12 @@ function normalizeText(value, maxLength) {
   return trimmed;
 }
 
+// Idempotency keys are stored in varchar(64); reject missing or oversized keys
+// before they reach the database.
+function normalizeRequestId(value) {
+  return normalizeText(value, 64);
+}
+
 // Accepts Ethiopian local (09xxxxxxxx / 07xxxxxxxx) and +251 / 251 forms,
 // ignoring spaces and dashes, and always stores the local 10-digit shape.
 // Returns null for anything that is not a valid phone number.
@@ -76,6 +82,7 @@ module.exports = {
   isIsoDate,
   isPaymentType,
   normalizeText,
+  normalizeRequestId,
   normalizePhone,
   toNonNegativeInteger,
 };

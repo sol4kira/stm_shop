@@ -12,14 +12,17 @@ const{
     getCustomerCreditReportSummary,
     getCustomerCreditsReportDetails
 }= require('../Controllers/saleCreditControllers.js');
+const { requireRole } = require('../Middleware/auth.js');
+
+const ownerOnly = requireRole('owner');
 
 router.get('/', getSaleCredit);
 router.get('/customer/:customerId', getSaleCreditByCustomerId);
 router.get('/outstanding/:customerId', getCustomerOutstandingDebt);
 router.get('/sale-credit-deadline',getDashboardCustomerCredit);
-router.get('/report-details',getCustomerCreditsReportDetails);
-router.get('/report-summary',getCustomerCreditsReportDetails);
-router.get('/report-summary-total',getCustomerCreditReportSummary);
+router.get('/report-details', ownerOnly, getCustomerCreditsReportDetails);
+router.get('/report-summary', ownerOnly, getCustomerCreditReportSummary);
+router.get('/report-summary-total', ownerOnly, getCustomerCreditReportSummary);
 router.get('/:id', getSaleCreditById);
 router.post('/:creditId/payment', createSaleCreditPayment);
 router.get('/:creditId/payments', getSaleCreditPayments);

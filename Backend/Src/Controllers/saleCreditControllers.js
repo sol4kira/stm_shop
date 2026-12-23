@@ -1,5 +1,7 @@
 ﻿const db =require('../Config/db');
 const { serverError } = require('../Utils/http.js');
+const { toCents, centsToAmount, centsToNumber } = require('../Utils/money.js');
+const { normalizeRequestId } = require('../Utils/validate.js');
 
 function parsePagination(query, { defaultLimit = 10, maxLimit = 100 } = {}) {
     const rawPage = Number(query?.page);
@@ -12,10 +14,9 @@ function parsePagination(query, { defaultLimit = 10, maxLimit = 100 } = {}) {
 }
 
 
-function toMoney(value) {
-    const num = Number(value);
-    if (!Number.isFinite(num)) return null;
-    return Math.round(num * 100) / 100;
+function readMoney(value) {
+    const cents = toCents(value);
+    return cents === null ? null : centsToNumber(cents);
 }
 
 //Get all sale Credit
@@ -121,7 +122,7 @@ const getCustomerOutstandingDebt = async (req, res) => {
         );
         res.status(200).json({
             customerId: Number(customerId),
-            outstandingDebt: toMoney(rows[0]?.outstandingDebt) ?? 0,
+            outstandingDebt: readMoney(rows[0]?.outstandingDebt) ?? 0,
         });
     } catch (error) {
         return serverError(res, error, 'saleCreditControllers');
@@ -150,13 +151,13 @@ const getSaleCreditPayments = async(req, res) => {
 const createSaleCreditPayment = async (req, res) => {
     const { creditId } = req.params;
     const { saleCreditPaymentAmount, requestId } = req.body || {};
-    const paymentAmount = toMoney(saleCreditPaymentAmount);
-    const normalizedRequestId = typeof requestId === 'string' ? requestId.trim() : '';
+    const paymentCents = toCents(saleCreditPaymentAmount);
+    const normalizedRequestId = normalizeRequestId(requestId);
 
     if (!normalizedRequestId) {
-        return res.status(400).json({ message: 'requestId is required' });
+        return res.status(400).json({ message: 'A valid requestId is required' });
     }
-    if (paymentAmount === null || paymentAmount <= 0) {
+    if (paymentCents === null || paymentCents <= 0) {
         return res.status(400).json({ message: 'A valid payment amount is required' });
     }
 
@@ -175,8 +176,8 @@ const createSaleCreditPayment = async (req, res) => {
             return res.status(404).json({ message: 'sale credit not found' });
         }
 
-        const currentAmount = toMoney(saleRows[0].saleCreditAmount);
-        if (currentAmount === null) {
+        const currentCents = toCents(saleRows[0].saleCreditAmount);
+        if (currentCents === null) {
             await conn.rollback();
             return res.status(500).json({ message: 'Invalid credit amount state' });
         }
@@ -193,38 +194,38 @@ const createSaleCreditPayment = async (req, res) => {
             await conn.commit();
             return res.status(200).json({
                 message: 'Payment already recorded',
-                remainingAmount: currentAmount,
+                remainingAmount: centsToNumber(currentCents),
                 paymentId: existingPayments[0].saleCreditPaymentId,
                 requestId: normalizedRequestId,
                 idempotent: true,
             });
         }
 
-        if (currentAmount <= 0) {
+        if (currentCents <= 0) {
             await conn.rollback();
             return res.status(400).json({ message: 'This credit is already fully paid' });
         }
 
-        if (paymentAmount > currentAmount) {
+        if (paymentCents > currentCents) {
             await conn.rollback();
             return res.status(400).json({ message: 'Payment amount exceeds remaining credit amount' });
         }
 
-        const finalAmount = toMoney(currentAmount - paymentAmount);
+        const finalCents = currentCents - paymentCents;
 
         const [insertResult] = await conn.query(
             'INSERT INTO sale_credit_payment(saleCreditPaymentAmount, saleCreditId, requestId) VALUES (?, ?, ?)',
-            [paymentAmount, creditId, normalizedRequestId]
+            [centsToAmount(paymentCents), creditId, normalizedRequestId]
         );
         await conn.query(
             'UPDATE sale_credit SET saleCreditAmount = ? WHERE saleCreditId = ?',
-            [finalAmount, creditId]
+            [centsToAmount(finalCents), creditId]
         );
 
         await conn.commit();
         return res.status(201).json({
             message: 'Payment recorded successfully',
-            remainingAmount: finalAmount,
+            remainingAmount: centsToNumber(finalCents),
             paymentId: insertResult.insertId,
             requestId: normalizedRequestId,
             idempotent: false,
@@ -248,7 +249,7 @@ const createSaleCreditPayment = async (req, res) => {
                 if (rows.length > 0) {
                     return res.status(200).json({
                         message: 'Payment already recorded',
-                        remainingAmount: toMoney(rows[0].saleCreditAmount),
+                        remainingAmount: readMoney(rows[0].saleCreditAmount),
                         paymentId: rows[0].saleCreditPaymentId,
                         requestId: normalizedRequestId,
                         idempotent: true,

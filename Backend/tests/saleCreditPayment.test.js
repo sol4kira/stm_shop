@@ -168,3 +168,83 @@ test('createSaleCreditPayment rejects overpayment and rolls back (AC-01)', async
   assert.ok(calls.includes('release'));
   assert.ok(!calls.some((c) => c.sql && c.sql.startsWith('INSERT INTO sale_credit_payment')));
 });
+
+test('createSaleCreditPayment rejects loosely typed and sub-cent amounts', async () => {
+  const connection = {
+    beginTransaction: async () => { throw new Error('must not start transaction'); },
+    query: async () => { throw new Error('must not query'); },
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+  };
+
+  const { createSaleCreditPayment } = loadController({ connection });
+  for (const saleCreditPaymentAmount of [true, '1.005', 1.005, '1e2', '0x10']) {
+    const req = {
+      params: { creditId: '10' },
+      body: { saleCreditPaymentAmount, requestId: 'bad-amount' },
+    };
+    const res = makeRes();
+    await createSaleCreditPayment(req, res);
+    assert.equal(res.statusCode, 400, `amount ${String(saleCreditPaymentAmount)} must be rejected`);
+  }
+});
+
+test('createSaleCreditPayment rejects missing or oversized requestId', async () => {
+  const connection = {
+    beginTransaction: async () => { throw new Error('must not start transaction'); },
+    query: async () => { throw new Error('must not query'); },
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+  };
+
+  const { createSaleCreditPayment } = loadController({ connection });
+  for (const requestId of ['', '   ', 'x'.repeat(65), 42]) {
+    const req = {
+      params: { creditId: '10' },
+      body: { saleCreditPaymentAmount: 200, requestId },
+    };
+    const res = makeRes();
+    await createSaleCreditPayment(req, res);
+    assert.equal(res.statusCode, 400, `requestId ${String(requestId)} must be rejected`);
+  }
+});
+
+test('createSaleCreditPayment subtracts cents without float drift', async () => {
+  const calls = [];
+  const connection = {
+    beginTransaction: async () => {},
+    query: async (sql, params) => {
+      calls.push({ sql, params });
+      if (sql.includes('FROM sale_credit') && sql.includes('FOR UPDATE')) {
+        return [[{ saleCreditAmount: '0.30' }]];
+      }
+      if (sql.includes('FROM sale_credit_payment') && sql.includes('requestId')) {
+        return [[]];
+      }
+      if (sql.startsWith('INSERT INTO sale_credit_payment')) return [{ insertId: 88 }];
+      if (sql.startsWith('UPDATE sale_credit SET')) return [{ affectedRows: 1 }];
+      throw new Error(`Unexpected SQL: ${sql}`);
+    },
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+  };
+
+  const { createSaleCreditPayment } = loadController({ connection });
+  const req = {
+    params: { creditId: '10' },
+    body: { saleCreditPaymentAmount: '0.10', requestId: 'cents-req' },
+  };
+  const res = makeRes();
+
+  await createSaleCreditPayment(req, res);
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.remainingAmount, 0.2);
+  const insert = calls.find((c) => c.sql && c.sql.startsWith('INSERT INTO sale_credit_payment'));
+  assert.deepEqual(insert.params, ['0.10', '10', 'cents-req']);
+  const update = calls.find((c) => c.sql && c.sql.startsWith('UPDATE sale_credit SET'));
+  assert.deepEqual(update.params, ['0.20', '10']);
+});

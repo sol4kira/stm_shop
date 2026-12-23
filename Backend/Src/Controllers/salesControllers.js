@@ -6,7 +6,7 @@ const {
     centsToAmount,
     centsToNumber,
 } = require('../Utils/money.js');
-const { toIntegerId, isIsoDate, isPaymentType } = require('../Utils/validate.js');
+const { toIntegerId, isIsoDate, isPaymentType, normalizeRequestId } = require('../Utils/validate.js');
 const {
     toQuantityMilli,
     quantityMilliToAmount,
@@ -42,12 +42,12 @@ const REPORT_INVALID_RANGE = 'A valid from date and to date (or endExclusive) ar
 //create sale records
 const createSale = async(req,res)=>{
     const {customerId, items, payment, requestId} = req.body || {};
-    const normalizedRequestId = typeof requestId === 'string' ? requestId.trim() : '';
+    const normalizedRequestId = normalizeRequestId(requestId);
     let connection = null;
 
     try{
         if (!normalizedRequestId) {
-            return res.status(400).json({ message: 'requestId is required' });
+            return res.status(400).json({ message: 'A valid requestId is required' });
         }
         const customerKey = toIntegerId(customerId);
         if (customerKey === null) {

@@ -6,7 +6,7 @@ const {
     centsToAmount,
     centsToNumber,
 } = require('../Utils/money.js');
-const { toIntegerId, isIsoDate, isPaymentType } = require('../Utils/validate.js');
+const { toIntegerId, isIsoDate, isPaymentType, normalizeRequestId } = require('../Utils/validate.js');
 const {
     toQuantityMilli,
     quantityMilliToAmount,
@@ -41,12 +41,12 @@ const REPORT_INVALID_RANGE = 'A valid from date and to date (or endExclusive) ar
 //Create purchase record
 const createPurchase = async (req,res)=>{
     const {items,payment,supplierId,requestId,purchaseDate} = req.body || {};
-    const normalizedRequestId = typeof requestId === 'string' ? requestId.trim() : '';
+    const normalizedRequestId = normalizeRequestId(requestId);
     let connection = null;
 
     try{
         if (!normalizedRequestId) {
-            return res.status(400).json({ message: 'requestId is required' });
+            return res.status(400).json({ message: 'A valid requestId is required' });
         }
         // There is no walk-in supplier: every purchase names a registered one.
         const supplierKey = toIntegerId(supplierId);

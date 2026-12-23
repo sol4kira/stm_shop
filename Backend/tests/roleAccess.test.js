@@ -73,6 +73,9 @@ async function createRoleHarness() {
         settings.set(key, value);
         return [{}];
       }
+      if (/SUM\(saleCreditAmount\)/i.test(text)) {
+        return [[{ totalOwed: 123.45, totalCount: 2 }]];
+      }
       if (/FROM product p/i.test(text)) return [productRows.map((row) => ({ ...row }))];
       if (/SELECT \* FROM customer/i.test(text)) return [[{ customerId: 1, customerName: 'Dawit' }]];
       if (/FROM supplier/i.test(text)) return [[{ supplierId: 1, supplierName: 'Bole' }]];
@@ -133,6 +136,11 @@ test('sales accounts are limited to their permitted API surface', async () => {
       '/api/purchase',
       '/api/purchase-credit',
       '/api/reports/data-range',
+      '/api/sales/report-summary',
+      '/api/sales/report-details',
+      '/api/sale-credit/report-details',
+      '/api/sale-credit/report-summary',
+      '/api/sale-credit/report-summary-total',
     ]) {
       const res = await request(server, { path, headers: { cookie: sales.cookie } });
       assert.equal(res.status, 403, `GET ${path} must be owner-only`);
@@ -206,6 +214,19 @@ test('owner accounts keep full read/write access and see cost prices', async () 
 
     const suppliers = await request(server, { path: '/api/supplier', headers: { cookie: owner.cookie } });
     assert.equal(suppliers.status, 200);
+
+    const salesSummary = await request(server, {
+      path: '/api/sales/report-summary?from=2026-01-01&to=2026-01-31',
+      headers: { cookie: owner.cookie },
+    });
+    assert.equal(salesSummary.status, 200);
+
+    const creditSummary = await request(server, {
+      path: '/api/sale-credit/report-summary',
+      headers: { cookie: owner.cookie },
+    });
+    assert.equal(creditSummary.status, 200);
+    assert.deepEqual(creditSummary.body, { totalOwed: 123.45, totalCount: 2 });
 
     const settingsWrite = await request(server, {
       method: 'PUT',
